@@ -1,0 +1,6 @@
+{
+  "uuid": "app-grid@sweet",
+  "name": "Sweet app grid",
+  "description": "Shows 12 apps per page: 3 across and 4 down in portrait, 6 across and 2 down in landscape.",
+  "shell-version": ["48"]
+}

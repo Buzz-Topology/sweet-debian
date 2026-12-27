@@ -1,0 +1,13 @@
+[Unit]
+Description=Prepare the phone for sleep
+# sleep.target requires this service, so the phone stays awake if the preparation fails
+DefaultDependencies=no
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/sweet/sleep-prep pre
+ExecStopPost=/usr/lib/sweet/sleep-prep post
+TimeoutStartSec=30

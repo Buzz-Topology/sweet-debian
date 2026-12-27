@@ -1,0 +1,47 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    getent passwd fastrpc >/dev/null || useradd --system --user-group --no-create-home --home-dir /run/fastrpc --shell /usr/sbin/nologin fastrpc
+    if [ -z "$2" ]; then
+        # There is no swap on disk to hibernate to
+        systemctl mask hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+        systemctl enable sweet-usb-gadget.service sweet-ssh-keys.service rmtfs.service tqftpserv.service
+    fi
+    # Replaces the first attempt at this, and Debian's version, which is too old for this chip
+    if [ -f /etc/systemd/system/sweet-adsp.service ]; then
+        systemctl disable sweet-adsp.service || true
+    fi
+    systemctl mask hexagonrpcd.service
+    # Before 1.0-13 sleep was blocked, because it could reset the phone. sweet-sleep.service prevents that.
+    if [ -n "$2" ] && dpkg --compare-versions "$2" lt 1.0-13; then
+        systemctl unmask sleep.target suspend.target
+    fi
+    systemctl enable sweet-adsp-root.service sweet-adsp-sensors.service sweet-audio.service sweet-clock.service sweet-clock-save.path
+    # Restores saved mixer settings after the card appears, which can disconnect the speakers
+    systemctl mask alsa-restore.service
+    depmod 7.3.10-sm7150+ || true
+    # 1.0-9 brought a device tree with headphones and 1.0-15 adds the vibration motor and infrared LED, so the boot
+    # files have to be written again
+    if [ -z "$2" ] || dpkg --compare-versions "$2" lt 1.0-15; then
+        if mountpoint -q /boot/efi && [ -f /boot/efi/loader/loader.conf ]; then
+            if ! /usr/lib/sweet/boot-entry add 7.3.10-sm7150+; then
+                echo "sweet: the boot menu could not be updated, it still has the previous entries" >&2
+            elif [ -z "$2" ] || dpkg --compare-versions "$2" lt 1.0-9; then
+                # Show the menu briefly so the original device tree can be picked, and clear the test entry
+                { echo "timeout 5"; grep -vE '^(timeout|default)[[:space:]]' /boot/efi/loader/loader.conf || true; } > /boot/efi/loader/loader.conf.new
+                mv /boot/efi/loader/loader.conf.new /boot/efi/loader/loader.conf
+                rm -f /boot/efi/loader/entries/sweet-headphones-test.conf /boot/efi/loader/loader.conf.before-headphones /boot/efi/sweet-headphones/headphones.dtb
+                rmdir /boot/efi/sweet-headphones 2>/dev/null || true
+                sync -f /boot/efi
+            fi
+        fi
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload; udevadm control --reload || true
+        # Screen rotation and brightness: mark the sensors and start their service now, without a reboot
+        timeout 20 udevadm trigger --settle --action=change /sys/class/misc/fastrpc-adsp 2>/dev/null || true
+        systemctl --no-block restart iio-sensor-proxy.service || true
+        /usr/lib/sweet/clock-offset save || true
+        systemctl --no-block start sweet-clock-save.path || true
+    fi
+fi

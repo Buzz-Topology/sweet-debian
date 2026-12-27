@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 26 Dec 2026 14:46:26 -0500
+Subject: [PATCH] serial: qcom_geni: quiet interrupts that arrive while
+ suspending
+
+uart_suspend_port() marks the port as suspended before it stops it, and
+the interrupt stays enabled until shutdown(). The handler returned
+IRQ_NONE in between without clearing the level interrupt. If data arrived
+just then, it fired 100000 times until the core gave up on it:
+
+  irq 153: nobody cared (try booting with the "irqpoll" option)
+  handlers: qcom_geni_serial_isr
+  Disabling IRQ #153
+
+That can't be undone by enable_irq() on resume, so Bluetooth was dead
+until the next restart. Clear the interrupt while the port has power.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/tty/serial/qcom_geni_serial.c | 41 ++++++++++++++++++++++++++-
+ 1 file changed, 40 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
+index dbb1bb716..7bbe74aa3 100644
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -1197,6 +1197,45 @@ static void qcom_geni_serial_handle_tx_dma(struct uart_port *uport)
+ 		uart_write_wakeup(uport);
+ }
+ 
++/*
++ * The port is going to sleep, but its interrupt stays on until shutdown().
++ * Data that arrives in between raises a level interrupt. Quiet it: if nobody
++ * does, it fires until the core disables it, and the port is dead from then on.
++ */
++static irqreturn_t qcom_geni_serial_quiet_irq(struct uart_port *uport)
++{
++	u32 irq_en;
++
++	/* No clocks, no register access */
++	if (pm_runtime_status_suspended(uport->dev))
++		return IRQ_NONE;
++
++	uart_port_lock(uport);
++
++	if (!readl(uport->membase + SE_GENI_DMA_MODE_EN)) {
++		/* The FIFO levels raise it again at once. Starting undoes this. */
++		irq_en = readl(uport->membase + SE_GENI_S_IRQ_EN);
++		irq_en &= ~(S_RX_FIFO_WATERMARK_EN | S_RX_FIFO_LAST_EN);
++		writel(irq_en, uport->membase + SE_GENI_S_IRQ_EN);
++		irq_en = readl(uport->membase + SE_GENI_M_IRQ_EN);
++		irq_en &= ~(M_CMD_DONE_EN | M_TX_FIFO_WATERMARK_EN);
++		writel(irq_en, uport->membase + SE_GENI_M_IRQ_EN);
++	}
++
++	writel(readl(uport->membase + SE_GENI_S_IRQ_STATUS),
++	       uport->membase + SE_GENI_S_IRQ_CLEAR);
++	writel(readl(uport->membase + SE_GENI_M_IRQ_STATUS),
++	       uport->membase + SE_GENI_M_IRQ_CLEAR);
++	writel(readl(uport->membase + SE_DMA_RX_IRQ_STAT),
++	       uport->membase + SE_DMA_RX_IRQ_CLR);
++	writel(readl(uport->membase + SE_DMA_TX_IRQ_STAT),
++	       uport->membase + SE_DMA_TX_IRQ_CLR);
++
++	uart_port_unlock(uport);
++
++	return IRQ_HANDLED;
++}
++
+ static irqreturn_t qcom_geni_serial_isr(int isr, void *dev)
+ {
+ 	u32 m_irq_en;
+@@ -1212,7 +1251,7 @@ static irqreturn_t qcom_geni_serial_isr(int isr, void *dev)
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 
+ 	if (uport->suspended)
+-		return IRQ_NONE;
++		return qcom_geni_serial_quiet_irq(uport);
+ 
+ 	uart_port_lock(uport);
+ 

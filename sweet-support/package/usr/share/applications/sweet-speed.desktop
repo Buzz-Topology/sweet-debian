@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Speed Mode
+Comment=Choose between fast, cool and standard
+Exec=sweet-speed --ask
+Icon=power-profile-performance-symbolic
+Categories=Settings;HardwareSettings;
+Keywords=game;performance;battery;power;tdp;
+X-Purism-FormFactor=Workstation;Mobile;

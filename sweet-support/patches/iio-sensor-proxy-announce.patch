@@ -1,0 +1,64 @@
+--- a/src/iio-sensor-proxy.c
++++ b/src/iio-sensor-proxy.c
+@@ -240,8 +240,7 @@
+ 	GVariantBuilder props_builder;
+ 	GVariant *props_changed = NULL;
+ 
+-	g_return_if_fail (destination_bus_name != NULL);
+-
++	/* Without a destination, everyone gets to know which sensors there are, but not their readings */
+ 	g_variant_builder_init (&props_builder, G_VARIANT_TYPE ("a{sv}"));
+ 
+ 	if (mask & PROP_HAS_ACCELEROMETER) {
+@@ -252,10 +251,10 @@
+ 				       g_variant_new_boolean (has_accel));
+ 
+ 		/* Send the orientation when the device appears */
+-		if (has_accel) {
++		if (has_accel && destination_bus_name) {
+ 			mask |= PROP_ACCELEROMETER_ORIENTATION;
+ 			mask |= PROP_ACCELEROMETER_TILT;
+-                } else {
++                } else if (!has_accel) {
+ 			data->previous_orientation = ORIENTATION_UNDEFINED;
+ 			data->previous_tilt = TILT_UNDEFINED;
+ 		}
+@@ -279,7 +278,7 @@
+ 				       g_variant_new_boolean (has_als));
+ 
+ 		/* Send the light level when the device appears */
+-		if (has_als)
++		if (has_als && destination_bus_name)
+ 			mask |= PROP_LIGHT_LEVEL;
+ 	}
+ 
+@@ -298,7 +297,7 @@
+ 				       g_variant_new_boolean (has_compass));
+ 
+ 		/* Send the heading when the device appears */
+-		if (has_compass)
++		if (has_compass && destination_bus_name)
+ 			mask |= PROP_COMPASS_HEADING;
+ 	}
+ 
+@@ -315,7 +314,7 @@
+ 				       g_variant_new_boolean (has_proximity));
+ 
+ 		/* Send proximity information when the device appears */
+-		if (has_proximity)
++		if (has_proximity && destination_bus_name)
+ 			mask |= PROP_PROXIMITY_NEAR;
+ 	}
+ 
+@@ -791,6 +790,11 @@
+ 
+ 	send_dbus_event (data, PROP_ALL);
+ 	send_dbus_event (data, PROP_ALL_COMPASS);
++
++	/* Discovering sensors can run the main loop, so programs may have asked too early and been told that there
++	 * are no sensors. Those have not claimed one, so the events above don't reach them. */
++	send_dbus_event_for_client (data, NULL, PROP_HAS_ACCELEROMETER | PROP_HAS_AMBIENT_LIGHT | PROP_HAS_PROXIMITY);
++	send_dbus_event_for_client (data, NULL, PROP_HAS_COMPASS);
+ 	return;
+ 
+ bail:

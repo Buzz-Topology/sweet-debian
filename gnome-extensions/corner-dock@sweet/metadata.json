@@ -1,0 +1,6 @@
+{
+  "uuid": "corner-dock@sweet",
+  "name": "Sweet corner dock",
+  "description": "Swipe in from the bottom left or bottom right corner to show the Dash to Dock dock.",
+  "shell-version": ["48"]
+}

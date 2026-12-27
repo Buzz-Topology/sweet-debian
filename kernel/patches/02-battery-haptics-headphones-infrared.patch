@@ -1,0 +1,2015 @@
+diff --git a/Documentation/devicetree/bindings/input/awinic,aw8695-haptics.yaml b/Documentation/devicetree/bindings/input/awinic,aw8695-haptics.yaml
+index 9f573daab..2dd29085b 100644
+--- a/Documentation/devicetree/bindings/input/awinic,aw8695-haptics.yaml
++++ b/Documentation/devicetree/bindings/input/awinic,aw8695-haptics.yaml
+@@ -4,21 +4,25 @@
+ $id: http://devicetree.org/schemas/input/awinic,aw8695-haptics.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: Awinic AW8695 LRA Haptic Driver
++title: Awinic AW8624/AW8695 LRA Haptic Driver
+ 
+ maintainers:
+   - Luca Weiss <luca.weiss@fairphone.com>
+ 
+ properties:
+   compatible:
+-    const: awinic,aw8695
++    enum:
++      - awinic,aw8624
++      - awinic,aw8695
+ 
+   reg:
+     maxItems: 1
+ 
+   interrupts:
+     maxItems: 1
+-    description: GPIO connected to INTN pin (edge falling)
++    description:
++      GPIO connected to INTN pin (edge falling). Only reports faults, so it
++      may be omitted.
+ 
+   reset-gpios:
+     maxItems: 1
+@@ -60,7 +64,7 @@ properties:
+     $ref: /schemas/types.yaml#/definitions/uint8-array
+     minItems: 3
+     maxItems: 3
+-    description: Values for BSTDBG1-3 registers
++    description: Values for BSTDBG1-3 registers (ignored on the boost-less AW8624)
+ 
+   awinic,tset:
+     $ref: /schemas/types.yaml#/definitions/uint8
+@@ -81,7 +85,6 @@ properties:
+ required:
+   - compatible
+   - reg
+-  - interrupts
+   - reset-gpios
+   - awinic,f0-preset
+   - awinic,f0-coefficient
+diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
+index b60667ca8..0714497be 100644
+--- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
++++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
+@@ -88,7 +88,10 @@ sound {
+ 				"AMIC1", "MIC BIAS1",
+ 				"AMIC2", "MIC BIAS2",
+ 				"AMIC3", "MIC BIAS3",
+-				"TX SWR_ADC0", "ADC1_OUTPUT";
++				"TX SWR_ADC0", "ADC1_OUTPUT",
++				"TX SWR_ADC2", "ADC2_OUTPUT",
++				"IN1_HPHL", "HPHL_OUT",
++				"IN2_HPHR", "HPHR_OUT";
+ 
+ 		mm1-dai-link {
+ 			link-name = "MultiMedia1";
+@@ -104,6 +107,20 @@ cpu {
+ 			};
+ 		};
+ 
++		mm3-dai-link {
++			link-name = "MultiMedia3";
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA3>;
++			};
++		};
++
++		mm4-dai-link {
++			link-name = "MultiMedia4";
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA4>;
++			};
++		};
++
+ 		speaker_playback_dai {
+ 			link-name = "Primary Spkr Playback";
+ 			cpu {
+@@ -133,6 +150,21 @@ codec {
+ 				sound-dai = <&wcd9370 1>, <&swr_tx 0>, <&txmacro 0>;
+ 			};
+ 		};
++
++		wcd_playback_dai {
++			link-name = "WCD937x Playback";
++			cpu {
++				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
++			};
++
++			platform {
++				sound-dai = <&q6routing>;
++			};
++
++			codec {
++				sound-dai = <&wcd9370 0>, <&swr_rx 0>, <&rxmacro 0>;
++			};
++		};
+ 	};
+ 
+ 	/* Camera I/O supply, switched by PM6150L GPIO 4 */
+@@ -200,23 +232,6 @@ &battery {
+ 	charge-full-design-microamp-hours = <5020000>;
+ 	/* Also the DCP input current limit of the charger, AICL backs off on weak adapters */
+ 	constant-charge-current-max-microamp = <2000000>;
+-	/* K6 Sunwoda 5020 mAh profile from the downstream qpnp-qg battery data, 25 degC */
+-	factory-internal-resistance-micro-ohms = <200000>;
+-	ocv-capacity-celsius = <25>;
+-	ocv-capacity-table-0 = <4433500 100>, <4416800 98>, <4399000 96>, <4380200 94>,
+-		<4360400 92>, <4339300 90>, <4316400 88>, <4292500 86>,
+-		<4268400 84>, <4243800 82>, <4219400 80>, <4195100 78>,
+-		<4171300 76>, <4148000 74>, <4125300 72>, <4103300 70>,
+-		<4081900 68>, <4061100 66>, <4041400 64>, <4023000 62>,
+-		<4002100 60>, <3973100 58>, <3943500 56>, <3924400 54>,
+-		<3910600 52>, <3898200 50>, <3886500 48>, <3875600 46>,
+-		<3865200 44>, <3855100 42>, <3845900 40>, <3837700 38>,
+-		<3830200 36>, <3823400 34>, <3817200 32>, <3811500 30>,
+-		<3806300 28>, <3801100 26>, <3793700 24>, <3783300 22>,
+-		<3771500 20>, <3758600 18>, <3744500 16>, <3728000 14>,
+-		<3715300 12>, <3707800 10>, <3705700 9>, <3704200 8>,
+-		<3701200 7>, <3688500 6>, <3652500 5>, <3604600 4>,
+-		<3542800 3>, <3458300 2>, <3325600 1>, <3000000 0>;
+ };
+ 
+ &camss {
+@@ -269,6 +284,185 @@ &dispcc {
+ 	status = "okay";
+ };
+ 
++/*
++ * Rear flash LED: one LED on PM6150L flash channel 1 (the stock dtbo's three
++ * qcom,camera-flash nodes all point at pm6150l_flash0/torch0). The common
++ * dtsi already describes it (150 mA torch, 1 A / 1.28 s flash, both below
++ * stock's 500 mA / 1500 mA); it only needs enabling. Gives
++ * /sys/class/leds/white:flash (brightness = torch).
++ */
++&pm6150l_flash {
++	status = "okay";
++};
++
++/*
++ * Board thermistors, from the stock dtbo (entry 19, fragments 90-94),
++ * monitored by the ADC_TM so they show up as thermal zones: xo_therm (0x4c),
++ * pa_therm0 (0x4e) and cpu_therm (0x4f) on pm6150, charger_therm0 (0x4e) and
++ * wifi_therm (0x4f) on pm6150l. Stock also lists quiet_therm (pm6150 0x50),
++ * conn_therm (pm6150l 0x4d) and nvm_therm (pm6150l 0x55); on this unit they
++ * read unreadable, -40 C and -32 C (r62, seen on hw), i.e. not populated,
++ * so they are left out. Stock gave each zone only a 125 C passive trip for
++ * the userspace governor; mirrored here with no cooling maps, so the zones
++ * are telemetry only and cannot throttle or shut anything down.
++ */
++&pm6150_adc {
++	channel@4c {
++		reg = <ADC5_XO_THERM_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		label = "xo_therm";
++	};
++
++	channel@4e {
++		reg = <ADC5_AMUX_THM2_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		label = "pa_therm0";
++	};
++
++	channel@4f {
++		reg = <ADC5_AMUX_THM3_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		label = "cpu_therm";
++	};
++
++};
++
++&pm6150_adc_tm {
++	status = "okay";
++
++	xo-thermistor@0 {
++		reg = <0>;
++		io-channels = <&pm6150_adc ADC5_XO_THERM_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	pa-thermistor@1 {
++		reg = <1>;
++		io-channels = <&pm6150_adc ADC5_AMUX_THM2_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	cpu-thermistor@2 {
++		reg = <2>;
++		io-channels = <&pm6150_adc ADC5_AMUX_THM3_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++};
++
++&pm6150l_adc {
++
++	channel@4e {
++		reg = <ADC5_AMUX_THM2_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		label = "charger_therm0";
++	};
++
++	channel@4f {
++		reg = <ADC5_AMUX_THM3_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++		qcom,pre-scaling = <1 1>;
++		label = "wifi_therm";
++	};
++
++};
++
++&pm6150l_adc_tm {
++	status = "okay";
++
++	chg-thermistor@0 {
++		reg = <0>;
++		io-channels = <&pm6150l_adc ADC5_AMUX_THM2_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++	wifi-thermistor@1 {
++		reg = <1>;
++		io-channels = <&pm6150l_adc ADC5_AMUX_THM3_100K_PU>;
++		qcom,ratiometric;
++		qcom,hw-settle-time-us = <200>;
++	};
++
++};
++
++/ {
++	thermal-zones {
++		xo-therm-thermal {
++			thermal-sensors = <&pm6150_adc_tm 0>;
++
++			trips {
++				trip0 {
++					temperature = <125000>;
++					hysteresis = <1000>;
++					type = "passive";
++				};
++			};
++		};
++
++		pa-therm-thermal {
++			thermal-sensors = <&pm6150_adc_tm 1>;
++
++			trips {
++				trip0 {
++					temperature = <125000>;
++					hysteresis = <1000>;
++					type = "passive";
++				};
++			};
++		};
++
++		cpu-therm-thermal {
++			thermal-sensors = <&pm6150_adc_tm 2>;
++
++			trips {
++				trip0 {
++					temperature = <125000>;
++					hysteresis = <1000>;
++					type = "passive";
++				};
++			};
++		};
++
++		chg-therm-thermal {
++			thermal-sensors = <&pm6150l_adc_tm 0>;
++
++			trips {
++				trip0 {
++					temperature = <125000>;
++					hysteresis = <1000>;
++					type = "passive";
++				};
++			};
++		};
++
++		wifi-therm-thermal {
++			thermal-sensors = <&pm6150l_adc_tm 1>;
++
++			trips {
++				trip0 {
++					temperature = <125000>;
++					hysteresis = <1000>;
++					type = "passive";
++				};
++			};
++		};
++
++	};
++};
++
+ &gpu {
+ 	zap-shader {
+ 		firmware-name = "qcom/sm7150/xiaomi/sweet/a615_zap.mbn";
+@@ -377,6 +571,35 @@ &ipa {
+ 	firmware-name = "qcom/sm7150/xiaomi/sweet/ipa_fws.mbn";
+ };
+ 
++/*
++ * IR blaster: an IR LED switched by the MOSI line of QUP SE8 (spi@a88000),
++ * the serial engine the bootloader leaves in SPI mode (see the chosen node
++ * and &uart8). Stock dtbo entry 19: qupv3_se8_spi { irled@0 { "ir-spi";
++ * spi-max-frequency = <19200000>; }; }, no supply. Pins as the stock
++ * qupv3_se8_spi_active state: gpio42-45 qup12, 6 mA, no bias.
++ * Same wiring as sm7150-xiaomi-toco/tucana.
++ */
++&qup_spi8_spi {
++	drive-strength = <6>;
++	bias-disable;
++};
++
++&qup_spi8_cs {
++	drive-strength = <6>;
++	bias-disable;
++};
++
++&spi8 {
++	status = "okay";
++
++	irled@0 {
++		compatible = "ir-spi-led";
++		reg = <0x0>;
++
++		spi-max-frequency = <19200000>;
++	};
++};
++
+ &nfc_default {
+ 	pins = "gpio31", "gpio36", "gpio66";
+ };
+@@ -429,6 +652,14 @@ dai@0 {
+ 	dai@1 {
+ 		reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
+ 	};
++
++	dai@2 {
++		reg = <MSM_FRONTEND_DAI_MULTIMEDIA3>;
++	};
++
++	dai@3 {
++		reg = <MSM_FRONTEND_DAI_MULTIMEDIA4>;
++	};
+ };
+ 
+ &remoteproc_adsp {
+@@ -452,6 +683,9 @@ &sdhc_2 {
+ };
+ 
+ &swr_rx {
++	/* Port settings of the headphone path */
++	qcom,ports-sinterval-low = /bits/ 8 <0x03 0x1f 0x1f 0x07 0x00>;
++	qcom,ports-offset1 = /bits/ 8 <0x00 0x00 0x0b 0x01 0x00>;
+ 	status = "okay";
+ 
+ 	wcd937x_rx: codec@0,4 {
+@@ -464,13 +698,18 @@ wcd937x_rx: codec@0,4 {
+ };
+ 
+ &swr_tx {
++	/* Lets the codec report a plugged in headset while the bus sleeps */
++	interrupts-extended = <&intc GIC_SPI 296 IRQ_TYPE_LEVEL_HIGH>,
++			      <&pdc 20 IRQ_TYPE_LEVEL_HIGH>;
++	interrupt-names = "core", "wakeup";
++	/delete-property/ interrupts;
+ 	status = "okay";
+ 
+ 	wcd937x_tx: codec@0,3 {
+ 		compatible = "sdw20217010a00";
+ 		reg = <0 3>;
+ 		qcom,tx-port-mapping = <2 3 4 5>;
+-		qcom,tx-channel-mapping = /bits/ 8 <1 1 2 1 2 3 3 4 1 2 3 4>;
++		qcom,tx-channel-mapping = /bits/ 8 <1 1 2 1 2 3 3 4 1 2 3>;
+ 		#sound-dai-cells = <1>;
+ 	};
+ };
+@@ -519,10 +758,83 @@ &vamacro {
+ 	status = "okay";
+ };
+ 
++/* The headphone codec needs at least 1.8 V */
++&vreg_l10a_1p8 {
++	regulator-min-microvolt = <1800000>;
++};
++
++&vreg_l15a_1p8 {
++	regulator-min-microvolt = <1800000>;
++};
++
+ &venus {
+ 	firmware-name = "qcom/sm7150/xiaomi/sweet/venus.mbn";
+ };
+ 
++/*
++ * Haptics: Awinic AW8624 LRA driver on i2c9 @ 0x5a (chip ID 0x24), as in the
++ * stock dtbo (entry 19, aw8624_haptic@5A): RSTN on tlmm 4, INTN on pm6150l
++ * GPIO10 (open drain, pulled up). The LRA parameters are the stock ones:
++ * vib_f0_pre = 2080 (0x820; the MiCode dtsi says 2050, the shipped dtbo 2080),
++ * vib_f0_coeff = 260, vib_f0_cali_percen = 7, vib_cont_drv_lev = 106,
++ * vib_f0_trace_parameter = <9 5 1 15>, vib_tset = 0x11, vib_r_spare = 0x68,
++ * vib_bstdbg = <0x30 0xeb 0xd4> and vib_bemf_config = <0x00 0x08 0x03 0xf8>
++ * (VTHH = 0x0008, VTHL = 0x03f8, verbatim). The AW8624 has no boost stage,
++ * so boost-debug and r-spare are parsed but not written by the driver.
++ *
++ * INTN is left unwired on purpose: the interrupt only reports faults, and
++ * with it requested the line fired at 1 Hz with SYSINT = 0 (seen on hw,
++ * r62), which would keep the phone out of deep idle. The pull-up state
++ * keeps the pin defined.
++ */
++&i2c9 {
++	haptics@5a {
++		compatible = "awinic,aw8624";
++		reg = <0x5a>;
++
++		reset-gpios = <&tlmm 4 GPIO_ACTIVE_HIGH>;
++
++		pinctrl-names = "default";
++		pinctrl-0 = <&haptics_rst_default &haptics_int_default>;
++
++		awinic,f0-preset = <2080>;
++		awinic,f0-coefficient = <260>;
++		awinic,f0-calibration-percent = <7>;
++		awinic,drive-level = <106>;
++
++		awinic,f0-detection-play-time = <9>;
++		awinic,f0-detection-wait-time = <5>;
++		awinic,f0-detection-repeat = <1>;
++		awinic,f0-detection-trace = <15>;
++
++		awinic,boost-debug = /bits/ 8 <0x30 0xeb 0xd4>;
++		awinic,tset = /bits/ 8 <0x11>;
++		awinic,r-spare = /bits/ 8 <0x68>;
++
++		awinic,bemf-upper-threshold = <0x0008>;
++		awinic,bemf-lower-threshold = <0x03f8>;
++	};
++};
++
++&pm6150l_gpios {
++	haptics_int_default: haptics-int-default-state {
++		pins = "gpio10";
++		function = PMIC_GPIO_FUNC_NORMAL;
++		input-enable;
++		bias-pull-up;
++		power-source = <1>;
++	};
++};
++
++&tlmm {
++	haptics_rst_default: haptics-rst-default-state {
++		pins = "gpio4";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
++
+ &wifi {
+ 	qcom,ath10k-calibration-variant = "xiaomi_sweet";
+ };
+@@ -530,3 +842,132 @@ &wifi {
+ &pm6150l_flash {
+ 	status = "okay";
+ };
++
++/*
++ * Battery profile for the fuel gauge.
++ *
++ * sweet ships a 5020 mAh cell from one of two vendors (NVT or Sunwoda; the
++ * vendor is only identifiable through a one-wire authentication chip, not
++ * the batt-id resistor). The OCV tables are the discharge curves
++ * (qcom,pc-temp-v2-lut) of Xiaomi's downstream QG profiles for both,
++ * averaged -- they agree to within a few mV over the usable range -- and
++ * reduced to whole percent. The internal resistance was measured on this
++ * unit with a charger-input step (~40 % SoC, 32 C).
++ */
++&battery {
++	charge-full-design-microamp-hours = <5020000>;
++	/* Measured as 270 mOhm by a driver that showed half the current */
++	factory-internal-resistance-micro-ohms = <138000>;
++
++	ocv-capacity-celsius = <(-10) 0 10 25 40 50>;
++	/* -10 C */
++	ocv-capacity-table-0 =
++		<4436000 100>, <4406650 98>, <4379650 96>, <4355600 94>,
++		<4334550 92>, <4313250 90>, <4289850 88>, <4265450 86>,
++		<4240900 84>, <4215800 82>, <4191200 80>, <4168200 78>,
++		<4145950 76>, <4122500 74>, <4097700 72>, <4072200 70>,
++		<4045750 68>, <4018550 66>, <3993150 64>, <3969650 62>,
++		<3947750 60>, <3927800 58>, <3909400 56>, <3892050 54>,
++		<3875750 52>, <3860250 50>, <3844650 48>, <3829050 46>,
++		<3817300 44>, <3809300 42>, <3803000 40>, <3797000 38>,
++		<3791550 36>, <3786000 34>, <3780500 32>, <3774900 30>,
++		<3768700 28>, <3762100 26>, <3754700 24>, <3746400 22>,
++		<3737250 20>, <3727950 18>, <3718450 16>, <3709450 14>,
++		<3700950 12>, <3692450 10>, <3687700 9>, <3682100 8>,
++		<3675150 7>, <3664650 6>, <3647400 5>, <3620300 4>,
++		<3578750 3>, <3510950 2>, <3392650 1>, <3055750 0>;
++	/* 0 C */
++	ocv-capacity-table-1 =
++		<4434750 100>, <4405750 98>, <4378900 96>, <4354650 94>,
++		<4333050 92>, <4311100 90>, <4287000 88>, <4262000 86>,
++		<4236950 84>, <4211550 82>, <4187050 80>, <4164150 78>,
++		<4142100 76>, <4120250 74>, <4098700 72>, <4076950 70>,
++		<4054900 68>, <4032250 66>, <4007700 64>, <3979750 62>,
++		<3953050 60>, <3930500 58>, <3910300 56>, <3891750 54>,
++		<3874950 52>, <3859100 50>, <3843250 48>, <3828300 46>,
++		<3816700 44>, <3807050 42>, <3799250 40>, <3793900 38>,
++		<3789800 36>, <3785700 34>, <3781900 32>, <3777750 30>,
++		<3772850 28>, <3766900 26>, <3759750 24>, <3751050 22>,
++		<3740950 20>, <3729650 18>, <3716900 16>, <3703850 14>,
++		<3691500 12>, <3680550 10>, <3675250 9>, <3669850 8>,
++		<3662550 7>, <3652800 6>, <3635750 5>, <3603750 4>,
++		<3545450 3>, <3458450 2>, <3312250 1>, <3023400 0>;
++	/* 10 C */
++	ocv-capacity-table-2 =
++		<4433500 100>, <4407950 98>, <4383500 96>, <4360550 94>,
++		<4339200 92>, <4317200 90>, <4293250 88>, <4268600 86>,
++		<4243850 84>, <4219000 82>, <4194400 80>, <4170300 78>,
++		<4146600 76>, <4123300 74>, <4100600 72>, <4078800 70>,
++		<4058900 68>, <4039150 66>, <4016700 64>, <3991250 62>,
++		<3966150 60>, <3941950 58>, <3919350 56>, <3900350 54>,
++		<3884000 52>, <3869200 50>, <3855750 48>, <3843500 46>,
++		<3832450 44>, <3822250 42>, <3812700 40>, <3803300 38>,
++		<3795000 36>, <3788600 34>, <3783250 32>, <3778150 30>,
++		<3773500 28>, <3768900 26>, <3762950 24>, <3755250 22>,
++		<3745700 20>, <3733750 18>, <3719600 16>, <3704400 14>,
++		<3690900 12>, <3682500 10>, <3679200 9>, <3675800 8>,
++		<3670100 7>, <3657500 6>, <3629650 5>, <3580550 4>,
++		<3512000 3>, <3412000 2>, <3249400 1>, <2801450 0>;
++	/* 25 C */
++	ocv-capacity-table-3 =
++		<4432500 100>, <4407800 98>, <4383950 96>, <4361300 94>,
++		<4339900 92>, <4317850 90>, <4294200 88>, <4269850 86>,
++		<4245300 84>, <4220500 82>, <4195950 80>, <4171700 78>,
++		<4147800 76>, <4124550 74>, <4101900 72>, <4079850 70>,
++		<4058550 68>, <4037850 66>, <4018200 64>, <3999500 62>,
++		<3978750 60>, <3952750 58>, <3926200 56>, <3905450 54>,
++		<3888050 52>, <3873150 50>, <3860250 48>, <3848800 46>,
++		<3838300 44>, <3828600 42>, <3819650 40>, <3811250 38>,
++		<3803450 36>, <3796200 34>, <3789550 32>, <3782550 30>,
++		<3774600 28>, <3766150 26>, <3757800 24>, <3749550 22>,
++		<3740650 20>, <3730400 18>, <3718150 16>, <3703800 14>,
++		<3692700 12>, <3687900 10>, <3686450 9>, <3684300 8>,
++		<3679900 7>, <3665550 6>, <3631550 5>, <3577800 4>,
++		<3507550 3>, <3408050 2>, <3251350 1>, <2726000 0>;
++	/* 40 C */
++	ocv-capacity-table-4 =
++		<4427750 100>, <4403450 98>, <4379950 96>, <4357550 94>,
++		<4336300 92>, <4314400 90>, <4290950 88>, <4266750 86>,
++		<4242400 84>, <4217750 82>, <4193350 80>, <4169300 78>,
++		<4145600 76>, <4122400 74>, <4099800 72>, <4077950 70>,
++		<4056800 68>, <4036350 66>, <4017050 64>, <3998750 62>,
++		<3978950 60>, <3954500 58>, <3928950 56>, <3907950 54>,
++		<3889900 52>, <3874850 50>, <3862050 48>, <3850800 46>,
++		<3840350 44>, <3830700 42>, <3821950 40>, <3814200 38>,
++		<3806850 36>, <3799400 34>, <3791800 32>, <3783300 30>,
++		<3773400 28>, <3762950 26>, <3753300 24>, <3744150 22>,
++		<3734850 20>, <3724800 18>, <3712850 16>, <3698650 14>,
++		<3688550 12>, <3684800 10>, <3683750 9>, <3681950 8>,
++		<3677350 7>, <3661050 6>, <3625400 5>, <3572400 4>,
++		<3502950 3>, <3405500 2>, <3256100 1>, <2745600 0>;
++	/* 50 C */
++	ocv-capacity-table-5 =
++		<4426500 100>, <4402100 98>, <4378600 96>, <4356300 94>,
++		<4335100 92>, <4313400 90>, <4290150 88>, <4266100 86>,
++		<4241900 84>, <4217350 82>, <4192950 80>, <4168950 78>,
++		<4145300 76>, <4122150 74>, <4099450 72>, <4077500 70>,
++		<4056400 68>, <4036100 66>, <4016900 64>, <3998900 62>,
++		<3979400 60>, <3955600 58>, <3930450 56>, <3909450 54>,
++		<3891300 52>, <3876050 50>, <3863150 48>, <3851700 46>,
++		<3841050 44>, <3831100 42>, <3822100 40>, <3814150 38>,
++		<3806700 36>, <3798950 34>, <3790750 32>, <3781450 30>,
++		<3770100 28>, <3758300 26>, <3748100 24>, <3739050 22>,
++		<3729800 20>, <3719550 18>, <3707350 16>, <3692850 14>,
++		<3683000 12>, <3679450 10>, <3678300 9>, <3676400 8>,
++		<3670650 7>, <3653050 6>, <3615650 5>, <3562700 4>,
++		<3492800 3>, <3395900 2>, <3237250 1>, <2785600 0>;
++};
++
++&pm6150_qgauge {
++	power-supplies = <&pm6150_charger>;
++};
++
++/*
++ * Charge termination: stop once the charge current in taper falls below
++ * 200 mA, sweet's downstream value (qcom,chg-term-current-ma = <(-200)>,
++ * ADC source, in sweet-sdmmagpie.dtsi). Without it the threshold stays at
++ * whatever the PMIC came up with: 100 mA read on r53, not set by Linux.
++ */
++&battery {
++	charge-term-current-microamp = <200000>;
++};
+diff --git a/drivers/input/misc/aw8695-haptics.c b/drivers/input/misc/aw8695-haptics.c
+index 32e8205e2..99f16f61d 100644
+--- a/drivers/input/misc/aw8695-haptics.c
++++ b/drivers/input/misc/aw8695-haptics.c
+@@ -12,6 +12,7 @@
+ #include <linux/i2c.h>
+ #include <linux/input.h>
+ #include <linux/module.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/slab.h>
+@@ -488,6 +489,21 @@
+ 
+ #define AW8695_MAX_REG				0x7f
+ 
++/*
++ * AW8624: the boost-less sibling. Registers 0x00-0x30 and 0x48-0x7f match the
++ * AW8695; 0x31-0x3c hold brake/analog controls instead of the boost block,
++ * and ANACTRL and GLB_STATE sit at different addresses.
++ */
++#define AW8624_ANACTRL				0x38
++#define AW8624_GLB_STATE			0x47
++#define AW8624_EF_RDATAH			0x55
++/* DBGCTRL bit 5: the INTN/TRIG pin works as INTN (1) or as a trigger input (0) */
++#define AW8624_DBGCTRL_INTN_SEL			BIT(5)
++#define AW8624_EF_RDATAH_TRIM_6BIT		BIT(0)
++#define AW8624_R_SPARE_ENABLE			BIT(7)
++#define AW8624_D2SCFG_DS_GAIN_MASK		GENMASK(2, 0)
++#define AW8624_D2SCFG_DS_GAIN_40		(7<<0)
++
+ enum aw8695_work_mode {
+ 	AW8695_STANDBY_MODE,
+ 	AW8695_RAM_MODE,
+@@ -496,7 +512,28 @@ enum aw8695_work_mode {
+ 	AW8695_CONT_MODE,
+ };
+ 
++struct aw8695_variant {
++	u8 anactrl;
++	u8 glb_state;
++	bool has_boost;
++};
++
++static const struct aw8695_variant aw8624_variant = {
++	.anactrl = AW8624_ANACTRL,
++	.glb_state = AW8624_GLB_STATE,
++	.has_boost = false,
++};
++
++static const struct aw8695_variant aw8695_variant = {
++	.anactrl = AW8695_ANACTRL,
++	.glb_state = AW8695_GLB_STATE,
++	.has_boost = true,
++};
++
+ struct aw8695_data {
++	const struct aw8695_variant *variant;
++	/* TRIM_LRA is 6 bits wide (else 5 bits, AW8624 without the eFuse flag) */
++	bool trim_6bit;
+ 	struct input_dev *input_dev;
+ 	struct i2c_client *client;
+ 	struct regmap *regmap;
+@@ -522,18 +559,22 @@ struct aw8695_data {
+ /*
+  * Sine wave representing the magnitude of the drive to be used.
+  * Data is encoded in two's complement.
+- *   round(84 * sin(x / 16.25))
++ *   round(84 * sin(2 * pi * x / 115))
++ * 115 samples play at about 206 Hz. The original 102 samples gave 232 Hz (measured
++ * with the microphone on sweet), well off this motor's resonance at 205 Hz, so the
++ * phone hummed but could not be felt to vibrate.
+  */
+ static const u8 aw8695_sine_waveform[] = {
+-	0x00, 0x05, 0x0a, 0x0f, 0x14, 0x19, 0x1e, 0x23, 0x28, 0x2c, 0x30, 0x35,
+-	0x39, 0x3c, 0x40, 0x43, 0x46, 0x49, 0x4b, 0x4d, 0x4f, 0x51, 0x52, 0x53,
+-	0x54, 0x54, 0x54, 0x54, 0x53, 0x52, 0x51, 0x4f, 0x4d, 0x4b, 0x49, 0x46,
+-	0x43, 0x40, 0x3c, 0x39, 0x35, 0x31, 0x2c, 0x28, 0x23, 0x1f, 0x1a, 0x15,
+-	0x10, 0x0b, 0x05, 0x00, 0xfb, 0xf6, 0xf1, 0xec, 0xe7, 0xe2, 0xdd, 0xd9,
+-	0xd4, 0xd0, 0xcc, 0xc8, 0xc4, 0xc0, 0xbd, 0xba, 0xb7, 0xb5, 0xb3, 0xb1,
+-	0xaf, 0xae, 0xad, 0xac, 0xac, 0xac, 0xac, 0xad, 0xae, 0xaf, 0xb1, 0xb2,
+-	0xb5, 0xb7, 0xba, 0xbd, 0xc0, 0xc3, 0xc7, 0xcb, 0xcf, 0xd3, 0xd8, 0xdc,
+-	0xe1, 0xe6, 0xeb, 0xf0, 0xf5, 0xfa
++	0x00, 0x05, 0x09, 0x0e, 0x12, 0x17, 0x1b, 0x1f, 0x24, 0x28, 0x2c, 0x2f,
++	0x33, 0x37, 0x3a, 0x3d, 0x40, 0x43, 0x46, 0x48, 0x4b, 0x4d, 0x4e, 0x50,
++	0x51, 0x52, 0x53, 0x54, 0x54, 0x54, 0x54, 0x53, 0x53, 0x52, 0x51, 0x4f,
++	0x4d, 0x4c, 0x49, 0x47, 0x45, 0x42, 0x3f, 0x3c, 0x38, 0x35, 0x31, 0x2e,
++	0x2a, 0x26, 0x21, 0x1d, 0x19, 0x14, 0x10, 0x0b, 0x07, 0x02, 0xfe, 0xf9,
++	0xf5, 0xf0, 0xec, 0xe7, 0xe3, 0xdf, 0xda, 0xd6, 0xd2, 0xcf, 0xcb, 0xc8,
++	0xc4, 0xc1, 0xbe, 0xbb, 0xb9, 0xb7, 0xb4, 0xb3, 0xb1, 0xaf, 0xae, 0xad,
++	0xad, 0xac, 0xac, 0xac, 0xac, 0xad, 0xae, 0xaf, 0xb0, 0xb2, 0xb3, 0xb5,
++	0xb8, 0xba, 0xbd, 0xc0, 0xc3, 0xc6, 0xc9, 0xcd, 0xd1, 0xd4, 0xd8, 0xdc,
++	0xe1, 0xe5, 0xe9, 0xee, 0xf2, 0xf7, 0xfb
+ };
+ 
+ /*
+@@ -613,10 +654,12 @@ static int aw8695_set_work_mode(struct aw8695_data *haptics,
+ 			AW8695_SYSCTRL_PLAY_MODE_MASK, AW8695_SYSCTRL_PLAY_MODE_RAM);
+ 		if (err)
+ 			return err;
+-		err = regmap_update_bits(haptics->regmap, AW8695_SYSCTRL,
+-			AW8695_SYSCTRL_BST_MODE_MASK, AW8695_SYSCTRL_BST_MODE_BYPASS);
+-		if (err)
+-			return err;
++		if (haptics->variant->has_boost) {
++			err = regmap_update_bits(haptics->regmap, AW8695_SYSCTRL,
++				AW8695_SYSCTRL_BST_MODE_MASK, AW8695_SYSCTRL_BST_MODE_BYPASS);
++			if (err)
++				return err;
++		}
+ 		err = aw8695_haptic_set_active(haptics);
+ 		if (err)
+ 			return err;
+@@ -626,10 +669,12 @@ static int aw8695_set_work_mode(struct aw8695_data *haptics,
+ 			AW8695_SYSCTRL_PLAY_MODE_MASK, AW8695_SYSCTRL_PLAY_MODE_CONT);
+ 		if (err)
+ 			return err;
+-		err = regmap_update_bits(haptics->regmap, AW8695_SYSCTRL,
+-			AW8695_SYSCTRL_BST_MODE_MASK, AW8695_SYSCTRL_BST_MODE_BYPASS);
+-		if (err)
+-			return err;
++		if (haptics->variant->has_boost) {
++			err = regmap_update_bits(haptics->regmap, AW8695_SYSCTRL,
++				AW8695_SYSCTRL_BST_MODE_MASK, AW8695_SYSCTRL_BST_MODE_BYPASS);
++			if (err)
++				return err;
++		}
+ 		err = aw8695_haptic_set_active(haptics);
+ 		if (err)
+ 			return err;
+@@ -671,7 +716,7 @@ static int aw8695_haptics_stop(struct aw8695_data *haptics)
+ 	if (err)
+ 		return err;
+ 
+-	err = regmap_read_poll_timeout(haptics->regmap, AW8695_GLB_STATE, read_buf,
++	err = regmap_read_poll_timeout(haptics->regmap, haptics->variant->glb_state, read_buf,
+ 			(read_buf & 0x0f) == 0, 2000, 2000 * 100);
+ 	if (err) {
+ 		dev_err(dev, "Did not enter standby: %d\n", err);
+@@ -821,6 +866,7 @@ static int aw8695_haptic_get_f0(struct aw8695_data *haptics)
+ 	unsigned int read_buf;
+ 	unsigned int f0_trace_ms;
+ 	unsigned int f0_reg;
++	unsigned int d2scfg = 0;
+ 	int f0;
+ 	int err;
+ 
+@@ -832,6 +878,16 @@ static int aw8695_haptic_get_f0(struct aw8695_data *haptics)
+ 	if (err)
+ 		return err;
+ 
++	if (!haptics->variant->has_boost) {
++		err = regmap_read(haptics->regmap, AW8695_D2SCFG, &d2scfg);
++		if (err)
++			return err;
++		err = regmap_update_bits(haptics->regmap, AW8695_D2SCFG,
++			AW8624_D2SCFG_DS_GAIN_MASK, AW8624_D2SCFG_DS_GAIN_40);
++		if (err)
++			return err;
++	}
++
+ 	err = aw8695_set_work_mode(haptics, AW8695_CONT_MODE);
+ 	if (err)
+ 		return err;
+@@ -856,7 +912,7 @@ static int aw8695_haptic_get_f0(struct aw8695_data *haptics)
+ 		return err;
+ 
+ 	/* LRA OSC Source */
+-	err = regmap_update_bits(haptics->regmap, AW8695_ANACTRL,
++	err = regmap_update_bits(haptics->regmap, haptics->variant->anactrl,
+ 		AW8695_ANACTRL_LRA_SRC_MASK, AW8695_ANACTRL_LRA_SRC_REG);
+ 	if (err)
+ 		return err;
+@@ -906,7 +962,7 @@ static int aw8695_haptic_get_f0(struct aw8695_data *haptics)
+ 		(haptics->f0_det_trace + haptics->f0_det_wait) * (haptics->f0_det_repeat - 1));
+ 	usleep_range(f0_trace_ms * 1000, f0_trace_ms * 1000 + 500);
+ 
+-	err = regmap_read_poll_timeout(haptics->regmap, AW8695_GLB_STATE, read_buf,
++	err = regmap_read_poll_timeout(haptics->regmap, haptics->variant->glb_state, read_buf,
+ 			(read_buf & 0x0f) == 0, 10000, 10000 * 50);
+ 	if (err) {
+ 		dev_err(dev, "Did not enter standby: %d\n", err);
+@@ -925,6 +981,12 @@ static int aw8695_haptic_get_f0(struct aw8695_data *haptics)
+ 	if (err)
+ 		return err;
+ 
++	if (!haptics->variant->has_boost) {
++		err = regmap_write(haptics->regmap, AW8695_D2SCFG, d2scfg);
++		if (err)
++			return err;
++	}
++
+ 	return f0;
+ }
+ 
+@@ -934,6 +996,7 @@ static int aw8695_haptic_f0_calibration(struct aw8695_data *haptics)
+ 	struct device *dev = &haptics->client->dev;
+ 	unsigned int read_buf;
+ 	int f0_cali_step, f0_limit, f0;
++	int trim_mid = haptics->trim_6bit ? 32 : 16;
+ 	char f0_cali_lra;
+ 	int err;
+ 
+@@ -958,20 +1021,28 @@ static int aw8695_haptic_f0_calibration(struct aw8695_data *haptics)
+ 
+ 	if (f0_cali_step >= 0) {
+ 		if (f0_cali_step % 10 >= 5)
+-			f0_cali_step = f0_cali_step / 10 + 1 + 32;
++			f0_cali_step = f0_cali_step / 10 + 1 + trim_mid;
+ 		else
+-			f0_cali_step = f0_cali_step / 10 + 32;
++			f0_cali_step = f0_cali_step / 10 + trim_mid;
+ 	} else {
+ 		if (f0_cali_step % 10 <= -5)
+-			f0_cali_step = 32 + (f0_cali_step / 10 - 1);
++			f0_cali_step = trim_mid + (f0_cali_step / 10 - 1);
+ 		else
+-			f0_cali_step = 32 + f0_cali_step / 10;
++			f0_cali_step = trim_mid + f0_cali_step / 10;
+ 	}
+ 
+-	if (f0_cali_step > 31)
+-		f0_cali_lra = (char)f0_cali_step - 32;
+-	else
+-		f0_cali_lra = (char)f0_cali_step + 32;
++	if (haptics->trim_6bit) {
++		if (f0_cali_step > 31)
++			f0_cali_lra = (char)f0_cali_step - 32;
++		else
++			f0_cali_lra = (char)f0_cali_step + 32;
++	} else {
++		/* 5-bit two's complement in bits 4:0, as the vendor AW8624 driver */
++		if (f0_cali_step < 16 || (f0_cali_step > 31 && f0_cali_step < 48))
++			f0_cali_lra = (char)f0_cali_step + 16;
++		else
++			f0_cali_lra = (char)f0_cali_step - 16;
++	}
+ 
+ 	err = regmap_write(haptics->regmap, AW8695_TRIM_LRA, f0_cali_lra);
+ 	if (err)
+@@ -1062,6 +1133,26 @@ static int aw8695_init(struct aw8695_data *haptics)
+ 	if (err)
+ 		return err;
+ 
++	if (!haptics->variant->has_boost) {
++		/*
++		 * The AW8624 shares INTN with a trigger input; make it an
++		 * interrupt output so the line is driven, and keep the FIFO and
++		 * playback-done sources masked (RAM mode never needs them; the
++		 * vendor driver unmasks FIFO-empty only while streaming RTP).
++		 */
++		err = regmap_update_bits(haptics->regmap, AW8695_DBGCTRL,
++			AW8624_DBGCTRL_INTN_SEL, AW8624_DBGCTRL_INTN_SEL);
++		if (err)
++			return err;
++		err = regmap_update_bits(haptics->regmap, AW8695_SYSINTM,
++			AW8695_SYSINTM_FF_AE_OFF | AW8695_SYSINTM_FF_AF_OFF |
++			AW8695_SYSINTM_DONE_OFF,
++			AW8695_SYSINTM_FF_AE_OFF | AW8695_SYSINTM_FF_AF_OFF |
++			AW8695_SYSINTM_DONE_OFF);
++		if (err)
++			return err;
++	}
++
+ 	err = aw8695_set_work_mode(haptics, AW8695_STANDBY_MODE);
+ 	if (err)
+ 		return err;
+@@ -1071,32 +1162,40 @@ static int aw8695_init(struct aw8695_data *haptics)
+ 	if (err)
+ 		return err;
+ 
+-	err = regmap_write(haptics->regmap, AW8695_BSTDBG1, haptics->boost_debug[0]);
+-	if (err)
+-		return err;
+-	err = regmap_write(haptics->regmap, AW8695_BSTDBG2, haptics->boost_debug[1]);
+-	if (err)
+-		return err;
+-	err = regmap_write(haptics->regmap, AW8695_BSTDBG3, haptics->boost_debug[2]);
+-	if (err)
+-		return err;
++	if (haptics->variant->has_boost) {
++		err = regmap_write(haptics->regmap, AW8695_BSTDBG1, haptics->boost_debug[0]);
++		if (err)
++			return err;
++		err = regmap_write(haptics->regmap, AW8695_BSTDBG2, haptics->boost_debug[1]);
++		if (err)
++			return err;
++		err = regmap_write(haptics->regmap, AW8695_BSTDBG3, haptics->boost_debug[2]);
++		if (err)
++			return err;
++	}
+ 	err = regmap_write(haptics->regmap, AW8695_TSET, haptics->tset);
+ 	if (err)
+ 		return err;
+-	err = regmap_write(haptics->regmap, AW8695_R_SPARE, haptics->r_spare);
++	if (haptics->variant->has_boost)
++		err = regmap_write(haptics->regmap, AW8695_R_SPARE, haptics->r_spare);
++	else	/* the vendor AW8624 driver only sets bit 7 */
++		err = regmap_update_bits(haptics->regmap, AW8695_R_SPARE,
++			AW8624_R_SPARE_ENABLE, AW8624_R_SPARE_ENABLE);
+ 	if (err)
+ 		return err;
+ 
+-	err = regmap_update_bits(haptics->regmap, AW8695_ANADBG,
+-		AW8695_ANADBG_IOC_MASK, AW8695_ANADBG_IOC_4P65A);
+-	if (err)
+-		return err;
++	if (haptics->variant->has_boost) {
++		err = regmap_update_bits(haptics->regmap, AW8695_ANADBG,
++			AW8695_ANADBG_IOC_MASK, AW8695_ANADBG_IOC_4P65A);
++		if (err)
++			return err;
+ 
+-	/* Set boost peak current */
+-	err = regmap_update_bits(haptics->regmap, AW8695_BSTCFG,
+-		AW8695_BSTCFG_PEAKCUR_MASK, AW8695_BSTCFG_PEAKCUR_2A);
+-	if (err)
+-		return err;
++		/* Set boost peak current */
++		err = regmap_update_bits(haptics->regmap, AW8695_BSTCFG,
++			AW8695_BSTCFG_PEAKCUR_MASK, AW8695_BSTCFG_PEAKCUR_2A);
++		if (err)
++			return err;
++	}
+ 
+ 	/* Adjust motorprotect config */
+ 	err = regmap_update_bits(haptics->regmap, AW8695_DETCTRL,
+@@ -1112,16 +1211,26 @@ static int aw8695_init(struct aw8695_data *haptics)
+ 	if (err)
+ 		return err;
+ 
+-	/* Adjust auto boost config */
+-	err = regmap_update_bits(haptics->regmap, AW8695_BST_AUTO,
+-		AW8695_BST_AUTO_BST_AUTOSW_MASK,
+-		AW8695_BST_AUTO_BST_MANUAL_BOOST);
+-	if (err)
+-		return err;
++	if (haptics->variant->has_boost) {
++		/* Adjust auto boost config */
++		err = regmap_update_bits(haptics->regmap, AW8695_BST_AUTO,
++			AW8695_BST_AUTO_BST_AUTOSW_MASK,
++			AW8695_BST_AUTO_BST_MANUAL_BOOST);
++		if (err)
++			return err;
+ 
+-	err = aw8695_haptic_offset_calibration(haptics);
+-	if (err)
+-		return err;
++		/* The vendor AW8624 driver never runs the offset calibration */
++		err = aw8695_haptic_offset_calibration(haptics);
++		if (err)
++			return err;
++
++		haptics->trim_6bit = true;
++	} else {
++		err = regmap_read(haptics->regmap, AW8624_EF_RDATAH, &read_buf);
++		if (err)
++			return err;
++		haptics->trim_6bit = read_buf & AW8624_EF_RDATAH_TRIM_6BIT;
++	}
+ 
+ 	/* Set vbat compensation mode */
+ 	err = regmap_update_bits(haptics->regmap, AW8695_ADCTEST,
+@@ -1162,6 +1271,22 @@ static int aw8695_ram_init(struct aw8695_data *haptics)
+ 	if (err)
+ 		return err;
+ 
++	/*
++	 * The AW8624 vendor driver always programs the waveform base address
++	 * (0x0800 in Xiaomi's aw8624_haptic.bin) instead of trusting the
++	 * reset default.
++	 */
++	if (!haptics->variant->has_boost) {
++		err = regmap_write(haptics->regmap, AW8695_BASE_ADDRH,
++			FIELD_GET(AW8695_HIGH_MASK, AW8695_RAM_BASE_ADDR));
++		if (err)
++			return err;
++		err = regmap_write(haptics->regmap, AW8695_BASE_ADDRL,
++			FIELD_GET(AW8695_LOW_MASK, AW8695_RAM_BASE_ADDR));
++		if (err)
++			return err;
++	}
++
+ 	/* Set RAMDATA write address */
+ 	err = regmap_write(haptics->regmap, AW8695_RAMADDRH,
+ 		FIELD_GET(AW8695_HIGH_MASK, AW8695_RAM_BASE_ADDR));
+@@ -1262,6 +1387,10 @@ static int aw8695_probe(struct i2c_client *client)
+ 	if (!haptics)
+ 		return -ENOMEM;
+ 
++	haptics->variant = device_get_match_data(dev);
++	if (!haptics->variant)
++		haptics->variant = &aw8695_variant;
++
+ 	err = of_property_read_u32(dev->of_node, "awinic,f0-preset", &haptics->f0_preset);
+ 	if (err)
+ 		return dev_err_probe(dev, err, "Failed to read awinic,f0-preset\n");
+@@ -1332,10 +1461,13 @@ static int aw8695_probe(struct i2c_client *client)
+ 		return dev_err_probe(dev, PTR_ERR(haptics->reset_gpio),
+ 				     "Failed to get reset gpio\n");
+ 
+-	err = devm_request_threaded_irq(dev, client->irq, NULL, aw8695_irq,
+-		IRQF_ONESHOT, NULL, haptics);
+-	if (err)
+-		return dev_err_probe(dev, err, "Failed to request interrupt\n");
++	/* The interrupt only reports faults; boards may leave it unwired. */
++	if (client->irq > 0) {
++		err = devm_request_threaded_irq(dev, client->irq, NULL, aw8695_irq,
++			IRQF_ONESHOT, NULL, haptics);
++		if (err)
++			return dev_err_probe(dev, err, "Failed to request interrupt\n");
++	}
+ 
+ 	INIT_WORK(&haptics->play_work, aw8695_haptics_play_work);
+ 
+@@ -1374,8 +1506,8 @@ static int aw8695_probe(struct i2c_client *client)
+ }
+ 
+ static const struct of_device_id aw8695_of_id[] = {
+-	{ .compatible = "awinic,aw8624", },
+-	{ .compatible = "awinic,aw8695", },
++	{ .compatible = "awinic,aw8624", .data = &aw8624_variant },
++	{ .compatible = "awinic,aw8695", .data = &aw8695_variant },
+ 	{ /* sentinel */ }
+ };
+ 
+diff --git a/drivers/power/supply/qcom_qg.c b/drivers/power/supply/qcom_qg.c
+index 989f0a468..2bef81503 100644
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -3,10 +3,12 @@
+  * Copyright (c) 2024, Danila Tikhonov <danila@jiaxyga.com>
+  */
+ 
++#include <linux/devm-helpers.h>
+ #include <linux/iio/consumer.h>
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+-#include <linux/jiffies.h>
++#include <linux/ktime.h>
++#include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/nvmem-consumer.h>
+@@ -15,38 +17,44 @@
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
++#include <linux/workqueue.h>
+ 
+ /* BATT offsets */
++#define QG_PERPH_SUBTYPE_REG		0x05
++#define QG_SUBTYPE_ADC_IBAT_5A		0x03
++#define QG_SUBTYPE_ADC_IBAT_10A		0x04
++#define QG_STATUS2_REG			0x09
++#define QG_STATUS2_GOOD_OCV_BIT		BIT(1)
++#define QG_S7_PON_OCV_V_DATA0_REG	0x70 /* 2-byte 0x70-0x71 */
++#define QG_S3_GOOD_OCV_V_DATA0_REG	0x74 /* 2-byte 0x74-0x75 */
+ #define QG_S2_NORMAL_AVG_V_DATA0_REG	0x80 /* 2-byte 0x80-0x81 */
+ #define QG_S2_NORMAL_AVG_I_DATA0_REG	0x82 /* 2-byte 0x82-0x83 */
+ #define QG_LAST_ADC_V_DATA0_REG		0xc0 /* 2-byte 0xc0-0xc1 */
+ #define QG_LAST_ADC_I_DATA0_REG		0xc2 /* 2-byte 0xc2-0xc3 */
+ 
+-/* PERPH offsets */
+-#define QG_PERPH_SUBTYPE_REG		0x05
+-#define QG_ADC_IBAT_5A			0x03
+-#define QG_ADC_IBAT_10A			0x04
+-
+ /* SRAM offsets */
+ #define QG_SDAM_OCV_OFFSET		0x4c /* 4-byte 0x4c-0x4f */
+ #define QG_SDAM_LEARNED_CAPACITY_OFFSET	0x68 /* 2-byte 0x68-0x69 */
+ 
+-/* Larger IR drops come from glitched current readings, not the battery */
+-#define QG_MAX_IR_DROP_UV		300000
+-
+-/* Fastest change of the reported capacity, 1% per step */
+-#define QG_MSOC_STEP_MS			20000
++/* State of charge tracking */
++#define QG_SOC_POLL_MS			10000
++/* Longest gap integrated in one step, so a stalled worker can't skew the count */
++#define QG_MAX_STEP_MS			60000
++/* A gap this long means the phone slept, so the battery has rested */
++#define QG_SLEEP_GAP_MS			300000
++/* Ignore a PON OCV that is this many % away from the present estimate */
++#define QG_PON_OCV_MAX_DIFF		8
++/* The PON OCV is only a fresh rest reading shortly after power-on */
++#define QG_PON_OCV_MAX_UPTIME_S		300
++/* Below this the IR-compensated voltage is a usable OCV estimate */
++#define QG_REST_CURRENT_UA		100000
++/* Pull the coulomb count 1/32 of the way to the OCV estimate per poll */
++#define QG_OCV_BLEND_SHIFT		5
+ 
+ struct qcom_qg_chip {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	unsigned int base;
+-	int ibat_lsb_na;
+-
+-	/* Reported capacity, -1 until the first read */
+-	struct mutex lock;
+-	int msoc;
+-	unsigned long msoc_jiffies;
+ 
+ 	struct iio_channel *batt_therm_chan;
+ 
+@@ -54,6 +62,23 @@ struct qcom_qg_chip {
+ 
+ 	struct power_supply *batt_psy;
+ 	struct power_supply_battery_info *batt_info;
++
++	struct delayed_work soc_work;
++	struct mutex lock;
++	bool soc_valid;
++	bool coulomb_counting;
++	/* Set after a long sleep, until the charge has been estimated again */
++	bool slept;
++	int status;
++	int soc;
++	/* Percentage of the OCV table the charger reaches at its float voltage */
++	int full_scale_pct;
++	s64 charge_full_uas;
++	s64 charge_uas;
++	ktime_t last_update;
++	unsigned int last_good_ocv_raw;
++	/* Current ADC LSB in nA: the 5 A and 10 A QG variants differ by 2x */
++	u32 ibat_lsb_na;
+ };
+ 
+ static int qcom_qg_get_current(struct qcom_qg_chip *chip, u8 offset, int *val)
+@@ -80,10 +105,11 @@ static int qcom_qg_get_current(struct qcom_qg_chip *chip, u8 offset, int *val)
+ 	return 0;
+ }
+ 
+-static int qcom_qg_get_voltage(struct qcom_qg_chip *chip, u8 offset, int *val)
++static int qcom_qg_read_voltage_raw(struct qcom_qg_chip *chip, u8 offset,
++				    unsigned int *raw)
+ {
+-	int ret, temp;
+ 	u8 readval[2];
++	int ret;
+ 
+ 	ret = regmap_bulk_read(chip->regmap, chip->base + offset, readval, 2);
+ 	if (ret) {
+@@ -91,138 +117,333 @@ static int qcom_qg_get_voltage(struct qcom_qg_chip *chip, u8 offset, int *val)
+ 		return ret;
+ 	}
+ 
+-	temp = readval[1] << 8 | readval[0];
+-	*val = div_u64((u64)temp * 194637, 1000);
++	*raw = readval[1] << 8 | readval[0];
++
++	return 0;
++}
++
++static int qcom_qg_raw_to_uv(unsigned int raw)
++{
++	return div_u64((u64)raw * 194637, 1000);
++}
++
++static int qcom_qg_get_voltage(struct qcom_qg_chip *chip, u8 offset, int *val)
++{
++	unsigned int raw;
++	int ret;
++
++	ret = qcom_qg_read_voltage_raw(chip, offset, &raw);
++	if (ret)
++		return ret;
++
++	*val = qcom_qg_raw_to_uv(raw);
++
++	return 0;
++}
++
++static int qcom_qg_get_temp(struct qcom_qg_chip *chip, int *val)
++{
++	int ret;
++
++	ret = iio_read_channel_processed(chip->batt_therm_chan, val);
++	if (ret < 0)
++		return ret;
++
++	*val /= 100; /* 1/1000 °C (millidegC) to 1/10 °C */
+ 
+ 	return 0;
+ }
+ 
+ /*
+- * Follow the charger while it is online, it knows when charging has
+- * terminated. Otherwise guess from the direction of the battery current.
++ * Fallback for batteries described without an OCV table or a design
++ * capacity: a linear map of the voltage between the design limits.
+  */
+-static int qcom_qg_get_status(struct qcom_qg_chip *chip,
+-			      struct power_supply *psy, int *val)
++static int qcom_qg_get_capacity_linear(struct qcom_qg_chip *chip, int *val)
+ {
+-	union power_supply_propval charger;
+-	int ret, current_now;
+-
+-	ret = power_supply_get_property_from_supplier(psy, POWER_SUPPLY_PROP_STATUS,
+-						      &charger);
+-	if (!ret && (charger.intval == POWER_SUPPLY_STATUS_CHARGING ||
+-		     charger.intval == POWER_SUPPLY_STATUS_FULL ||
+-		     charger.intval == POWER_SUPPLY_STATUS_NOT_CHARGING)) {
+-		*val = charger.intval;
+-		return 0;
+-	}
++	int ret, voltage_now;
++	int voltage_min = chip->batt_info->voltage_min_design_uv;
++	int voltage_max = chip->batt_info->voltage_max_design_uv;
+ 
+-	ret = qcom_qg_get_current(chip, QG_LAST_ADC_I_DATA0_REG, &current_now);
+-	if (ret)
++	ret = qcom_qg_get_voltage(chip,
++				QG_S2_NORMAL_AVG_V_DATA0_REG, &voltage_now);
++	if (ret) {
++		dev_err(chip->dev, "Failed to get current voltage: %d\n", ret);
+ 		return ret;
++	}
+ 
+-	*val = current_now > 0 ? POWER_SUPPLY_STATUS_CHARGING :
+-				 POWER_SUPPLY_STATUS_DISCHARGING;
++	if (voltage_now <= voltage_min)
++		*val = 0;
++	else if (voltage_now >= voltage_max)
++		*val = 100;
++	else
++		*val = (((voltage_now - voltage_min) * 100) /
++						(voltage_max - voltage_min));
+ 
+ 	return 0;
+ }
+ 
+ /*
+- * Voltage based estimates jump with the load, e.g. by ~15% when a charger is
+- * plugged in. Let the reported capacity follow them by at most 1% per
+- * QG_MSOC_STEP_MS, and only in the direction the battery current flows.
++ * Percentage of the charge the charger can actually put in, for a given
++ * open-circuit voltage. The OCV table runs to the cell's rated voltage; the
++ * charger stops at voltage-max-design, so rescale to make that 100 %.
+  */
+-static int qcom_qg_smooth_capacity(struct qcom_qg_chip *chip, int soc,
+-				   bool charging)
++static int qcom_qg_ocv_to_soc(struct qcom_qg_chip *chip, int ocv_uv, int temp)
+ {
+-	unsigned long now = jiffies;
+-	unsigned int steps;
++	int cap;
+ 
+-	guard(mutex)(&chip->lock);
++	cap = power_supply_batinfo_ocv2cap(chip->batt_info, ocv_uv, temp / 10);
++	if (cap < 0)
++		return cap;
+ 
+-	if (chip->msoc < 0) {
+-		chip->msoc = soc;
+-		chip->msoc_jiffies = now;
+-		return soc;
+-	}
++	return clamp(cap * 100 / chip->full_scale_pct, 0, 100);
++}
++
++/* The OCV hidden behind the voltage drop across the cell's resistance */
++static int qcom_qg_estimate_ocv(struct qcom_qg_chip *chip, int v_uv, int i_ua)
++{
++	return v_uv - div_s64((s64)i_ua *
++			      chip->batt_info->factory_internal_resistance_uohm,
++			      1000000);
++}
+ 
+-	steps = (now - chip->msoc_jiffies) / msecs_to_jiffies(QG_MSOC_STEP_MS);
+-	if (!steps)
+-		return chip->msoc;
++static s64 qcom_qg_soc_to_uas(struct qcom_qg_chip *chip, int soc)
++{
++	return div_s64(chip->charge_full_uas * soc, 100);
++}
+ 
+-	if (charging && soc > chip->msoc)
+-		chip->msoc += min_t(unsigned int, soc - chip->msoc, steps);
+-	else if (!charging && soc < chip->msoc)
+-		chip->msoc -= min_t(unsigned int, chip->msoc - soc, steps);
+-	chip->msoc_jiffies = now;
++static int qcom_qg_get_status(struct qcom_qg_chip *chip, int i_ua)
++{
++	union power_supply_propval val;
+ 
+-	return chip->msoc;
++	if (!power_supply_get_property_from_supplier(chip->batt_psy,
++						     POWER_SUPPLY_PROP_STATUS,
++						     &val))
++		return val.intval;
++
++	/* No charger linked through power-supplies: go by the current */
++	if (i_ua > 0)
++		return POWER_SUPPLY_STATUS_CHARGING;
++
++	return POWER_SUPPLY_STATUS_DISCHARGING;
+ }
+ 
+ /*
+- * With an OCV table, estimate the open-circuit voltage by removing the IR drop
+- * of the battery and look it up. Otherwise interpolate the average voltage
+- * linearly between the design limits.
++ * A new S3 (sleep) OCV is the best reading the gauge gets: the cell has
++ * rested with next to no load. Only take a value not seen before, so a
++ * status bit that stays set can't replay an old one.
+  */
+-static int qcom_qg_get_capacity(struct qcom_qg_chip *chip,
+-				struct power_supply *psy, int *val)
++static int qcom_qg_take_good_ocv(struct qcom_qg_chip *chip, int *ocv_uv)
+ {
+-	struct power_supply_battery_info *info = chip->batt_info;
+-	int ret, voltage_now, current_now, ir_drop = 0, temp, soc, status;
+-	int voltage_min = chip->batt_info->voltage_min_design_uv;
+-	int voltage_max = chip->batt_info->voltage_max_design_uv;
++	unsigned int status2, raw;
++	int ret;
+ 
+-	ret = qcom_qg_get_current(chip, QG_LAST_ADC_I_DATA0_REG, &current_now);
++	ret = regmap_read(chip->regmap, chip->base + QG_STATUS2_REG, &status2);
+ 	if (ret)
+ 		return ret;
+ 
+-	if (info->ocv_table[0]) {
+-		ret = qcom_qg_get_voltage(chip, QG_LAST_ADC_V_DATA0_REG,
+-					  &voltage_now);
+-		if (ret)
+-			return ret;
++	if (!(status2 & QG_STATUS2_GOOD_OCV_BIT))
++		return -ENODATA;
+ 
+-		ret = iio_read_channel_processed(chip->batt_therm_chan, &temp);
+-		if (ret < 0)
+-			return ret;
++	ret = qcom_qg_read_voltage_raw(chip, QG_S3_GOOD_OCV_V_DATA0_REG, &raw);
++	if (ret)
++		return ret;
+ 
+-		if (info->factory_internal_resistance_uohm > 0)
+-			ir_drop = div_s64((s64)current_now *
+-					  info->factory_internal_resistance_uohm,
+-					  1000000);
+-		ir_drop = clamp(ir_drop, -QG_MAX_IR_DROP_UV, QG_MAX_IR_DROP_UV);
++	if (!raw || raw == chip->last_good_ocv_raw)
++		return -ENODATA;
+ 
+-		/* millidegC to degC as used by ocv-capacity-celsius */
+-		soc = power_supply_batinfo_ocv2cap(info, voltage_now - ir_drop,
+-						   temp / 1000);
+-	} else {
+-		ret = qcom_qg_get_voltage(chip,
+-					QG_S2_NORMAL_AVG_V_DATA0_REG, &voltage_now);
+-		if (ret) {
+-			dev_err(chip->dev, "Failed to get current voltage: %d\n", ret);
+-			return ret;
++	chip->last_good_ocv_raw = raw;
++	*ocv_uv = qcom_qg_raw_to_uv(raw);
++
++	return 0;
++}
++
++static void qcom_qg_update_charge(struct qcom_qg_chip *chip, int status,
++				  int v_uv, int i_ua, int temp)
++{
++	ktime_t now = ktime_get_boottime();
++	s64 gap_ms, step_ms;
++	int ocv_uv, soc;
++
++	/*
++	 * Boot time includes suspend. Don't count sleep at the awake current;
++	 * the voltage after it is a better guide, see below.
++	 */
++	gap_ms = ktime_ms_delta(now, chip->last_update);
++	step_ms = min_t(s64, gap_ms, QG_MAX_STEP_MS);
++	chip->last_update = now;
++	chip->charge_uas += div_s64((s64)i_ua * step_ms, 1000);
++
++	if (!qcom_qg_take_good_ocv(chip, &ocv_uv)) {
++		soc = qcom_qg_ocv_to_soc(chip, ocv_uv, temp);
++		if (soc >= 0) {
++			dev_dbg(chip->dev, "good OCV %d uV -> %d %%\n",
++				ocv_uv, soc);
++			chip->charge_uas = qcom_qg_soc_to_uas(chip, soc);
++		}
++	} else if (gap_ms > QG_SLEEP_GAP_MS) {
++		/* The readings may still be from before the sleep, wait for the next poll */
++		chip->slept = true;
++	} else if (chip->slept) {
++		/* The averages lag behind by minutes, so use the last single readings */
++		if (!qcom_qg_get_voltage(chip, QG_LAST_ADC_V_DATA0_REG, &v_uv) &&
++		    !qcom_qg_get_current(chip, QG_LAST_ADC_I_DATA0_REG, &i_ua)) {
++			soc = qcom_qg_ocv_to_soc(chip,
++						 qcom_qg_estimate_ocv(chip, v_uv, i_ua),
++						 temp);
++			dev_dbg(chip->dev, "estimate after sleep: %d %%\n", soc);
++			if (soc >= 0) {
++				chip->charge_uas = qcom_qg_soc_to_uas(chip, soc);
++				chip->slept = false;
++			}
+ 		}
++	} else if (abs(i_ua) < QG_REST_CURRENT_UA) {
++		soc = qcom_qg_ocv_to_soc(chip,
++					 qcom_qg_estimate_ocv(chip, v_uv, i_ua),
++					 temp);
++		if (soc >= 0)
++			chip->charge_uas +=
++				(qcom_qg_soc_to_uas(chip, soc) -
++				 chip->charge_uas) >> QG_OCV_BLEND_SHIFT;
++	}
+ 
+-		if (voltage_now <= voltage_min)
+-			soc = 0;
+-		else if (voltage_now >= voltage_max)
+-			soc = 100;
+-		else
+-			soc = (((voltage_now - voltage_min) * 100) /
+-						(voltage_max - voltage_min));
++	if (status == POWER_SUPPLY_STATUS_FULL)
++		chip->charge_uas = chip->charge_full_uas;
++
++	chip->charge_uas = clamp_t(s64, chip->charge_uas, 0,
++				   chip->charge_full_uas);
++}
++
++static int qcom_qg_charge_to_soc(struct qcom_qg_chip *chip, int status,
++				 int v_uv)
++{
++	int soc;
++
++	soc = div64_s64(chip->charge_uas * 100 + chip->charge_full_uas / 2,
++			chip->charge_full_uas);
++
++	/* 100 % is the charger's call, not the count's */
++	if (status == POWER_SUPPLY_STATUS_CHARGING)
++		soc = min(soc, 99);
++
++	/* At the design minimum the cell is empty whatever the count says */
++	if (status != POWER_SUPPLY_STATUS_CHARGING &&
++	    v_uv <= chip->batt_info->voltage_min_design_uv)
++		soc = 0;
++
++	return soc;
++}
++
++static void qcom_qg_soc_work(struct work_struct *work)
++{
++	struct qcom_qg_chip *chip = container_of(to_delayed_work(work),
++						 struct qcom_qg_chip, soc_work);
++	int v_uv, i_ua, temp, status, soc;
++	bool changed;
++
++	/* Probe queues the first run once the battery is described */
++	if (!READ_ONCE(chip->batt_info))
++		return;
++
++	if (qcom_qg_get_voltage(chip, QG_S2_NORMAL_AVG_V_DATA0_REG, &v_uv) ||
++	    qcom_qg_get_current(chip, QG_S2_NORMAL_AVG_I_DATA0_REG, &i_ua) ||
++	    qcom_qg_get_temp(chip, &temp))
++		goto out;
++
++	status = qcom_qg_get_status(chip, i_ua);
++
++	mutex_lock(&chip->lock);
++
++	if (chip->coulomb_counting) {
++		qcom_qg_update_charge(chip, status, v_uv, i_ua, temp);
++		soc = qcom_qg_charge_to_soc(chip, status, v_uv);
++	} else if (qcom_qg_get_capacity_linear(chip, &soc)) {
++		soc = chip->soc;
+ 	}
+ 
+-	ret = qcom_qg_get_status(chip, psy, &status);
+-	if (ret)
+-		return ret;
++	changed = !chip->soc_valid || soc != chip->soc ||
++		  status != chip->status;
++	chip->soc = soc;
++	chip->status = status;
++	chip->soc_valid = true;
+ 
+-	/* A terminated charge means full, whatever the estimate says */
+-	if (status == POWER_SUPPLY_STATUS_FULL)
+-		soc = 100;
++	mutex_unlock(&chip->lock);
+ 
+-	*val = qcom_qg_smooth_capacity(chip, soc, current_now > 0 ||
+-					status == POWER_SUPPLY_STATUS_FULL);
++	if (changed)
++		power_supply_changed(chip->batt_psy);
+ 
+-	return 0;
++out:
++	queue_delayed_work(system_freezable_wq, &chip->soc_work,
++			   msecs_to_jiffies(QG_SOC_POLL_MS));
++}
++
++/*
++ * Seed the coulomb count from an OCV: the hardware's power-on reading when
++ * it is fresh, otherwise the IR-compensated voltage.
++ */
++static void qcom_qg_init_charge(struct qcom_qg_chip *chip)
++{
++	struct power_supply_battery_info *info = chip->batt_info;
++	int v_uv, i_ua, ocv_uv = 0, est_uv = 0, temp = 250, soc, est, full_scale_pct;
++	s64 charge_full_uas;
++	unsigned int raw;
++
++	if (!info->ocv_table[0] || info->charge_full_design_uah <= 0) {
++		dev_info(chip->dev,
++			 "no OCV table or design capacity, capacity is a voltage estimate\n");
++		return;
++	}
++
++	if (info->factory_internal_resistance_uohm < 0)
++		info->factory_internal_resistance_uohm = 0;
++
++	full_scale_pct =
++		power_supply_batinfo_ocv2cap(info, info->voltage_max_design_uv, 25);
++	if (full_scale_pct <= 0 || full_scale_pct > 100)
++		full_scale_pct = 100;
++
++	charge_full_uas = div_s64((s64)info->charge_full_design_uah *
++				  full_scale_pct * 3600, 100);
++
++	qcom_qg_get_temp(chip, &temp);
++
++	/* Anything already in the good-OCV register predates us */
++	if (qcom_qg_read_voltage_raw(chip, QG_S3_GOOD_OCV_V_DATA0_REG, &raw))
++		raw = 0;
++
++	if (ktime_get_boottime_seconds() < QG_PON_OCV_MAX_UPTIME_S)
++		qcom_qg_get_voltage(chip, QG_S7_PON_OCV_V_DATA0_REG, &ocv_uv);
++
++	if (!qcom_qg_get_voltage(chip, QG_LAST_ADC_V_DATA0_REG, &v_uv) &&
++	    !qcom_qg_get_current(chip, QG_LAST_ADC_I_DATA0_REG, &i_ua))
++		est_uv = qcom_qg_estimate_ocv(chip, v_uv, i_ua);
++
++	mutex_lock(&chip->lock);
++	chip->full_scale_pct = full_scale_pct;
++	chip->charge_full_uas = charge_full_uas;
++	soc = ocv_uv ? qcom_qg_ocv_to_soc(chip, ocv_uv, temp) : -ENODATA;
++	est = est_uv ? qcom_qg_ocv_to_soc(chip, est_uv, temp) : -ENODATA;
++	/* The PON OCV may be left over from an earlier start */
++	if (soc < 0 || (est >= 0 && abs(soc - est) > QG_PON_OCV_MAX_DIFF)) {
++		soc = est;
++		ocv_uv = est_uv;
++	}
++	if (soc < 0)
++		soc = 50;
++	chip->charge_uas = qcom_qg_soc_to_uas(chip, soc);
++	chip->last_good_ocv_raw = raw;
++	chip->last_update = ktime_get_boottime();
++	chip->coulomb_counting = true;
++	mutex_unlock(&chip->lock);
++
++	dev_info(chip->dev, "initial OCV %d uV, %d %% of %d mAh\n", ocv_uv, soc,
++		 (int)div_s64(chip->charge_full_uas, 3600 * 1000));
++}
++
++static void qcom_qg_external_power_changed(struct power_supply *psy)
++{
++	struct qcom_qg_chip *chip = power_supply_get_drvdata(psy);
++
++	mod_delayed_work(system_freezable_wq, &chip->soc_work, 0);
+ }
+ 
+ static enum power_supply_property qcom_qg_props[] = {
+@@ -237,6 +458,7 @@ static enum power_supply_property qcom_qg_props[] = {
+ 	POWER_SUPPLY_PROP_CURRENT_AVG,
+ 	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+ 	POWER_SUPPLY_PROP_CHARGE_FULL,
++	POWER_SUPPLY_PROP_CHARGE_NOW,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_TEMP,
+ };
+@@ -250,9 +472,10 @@ static int qcom_qg_get_property(struct power_supply *psy,
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+-		ret = qcom_qg_get_status(chip, psy, &val->intval);
+-		if (ret)
+-			return ret;
++		mutex_lock(&chip->lock);
++		val->intval = chip->soc_valid ? chip->status :
++						POWER_SUPPLY_STATUS_UNKNOWN;
++		mutex_unlock(&chip->lock);
+ 		break;
+ 	case POWER_SUPPLY_PROP_TECHNOLOGY:
+ 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
+@@ -296,23 +519,35 @@ static int qcom_qg_get_property(struct power_supply *psy,
+ 		val->intval = chip->batt_info->charge_full_design_uah;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
++		val->intval = 0;
+ 		ret = nvmem_device_read(chip->sdam,
+ 				QG_SDAM_LEARNED_CAPACITY_OFFSET, 2, &val->intval);
+ 		if (ret < 0)
+ 			return ret;
+ 		val->intval *= 1000; /* mAh to uAh */
++		/* Nothing learned yet: what the charger can fill */
++		if (!val->intval && chip->coulomb_counting)
++			val->intval = div_s64(chip->charge_full_uas, 3600);
++		break;
++	case POWER_SUPPLY_PROP_CHARGE_NOW:
++		if (!chip->coulomb_counting)
++			return -ENODATA;
++		mutex_lock(&chip->lock);
++		val->intval = div_s64(chip->charge_uas, 3600);
++		mutex_unlock(&chip->lock);
+ 		break;
+ 	case POWER_SUPPLY_PROP_CAPACITY:
+-		ret = qcom_qg_get_capacity(chip, psy, &val->intval);
++		mutex_lock(&chip->lock);
++		ret = chip->soc_valid ? 0 : -ENODATA;
++		val->intval = chip->soc;
++		mutex_unlock(&chip->lock);
+ 		if (ret)
+ 			return ret;
+ 		break;
+ 	case POWER_SUPPLY_PROP_TEMP:
+-		ret = iio_read_channel_processed
+-					(chip->batt_therm_chan, &val->intval);
++		ret = qcom_qg_get_temp(chip, &val->intval);
+ 		if (ret < 0)
+ 			return ret;
+-		val->intval /= 100; /* 1/1000 °C (millidegC) to 1/10 °C */
+ 		break;
+ 	default:
+ 		dev_err(chip->dev, "invalid property: %d\n", psp);
+@@ -327,14 +562,14 @@ static struct power_supply_desc batt_psy_desc = {
+ 	.properties = qcom_qg_props,
+ 	.num_properties = ARRAY_SIZE(qcom_qg_props),
+ 	.get_property = qcom_qg_get_property,
+-	.external_power_changed = power_supply_changed,
++	.external_power_changed = qcom_qg_external_power_changed,
+ };
+ 
+ static int qcom_qg_probe(struct platform_device *pdev)
+ {
+ 	struct qcom_qg_chip *chip;
+ 	struct power_supply_config psy_cfg = {};
+-	unsigned int subtype;
++	unsigned int val;
+ 	int ret;
+ 
+ 	chip = devm_kzalloc(&pdev->dev, sizeof(*chip), GFP_KERNEL);
+@@ -343,6 +578,15 @@ static int qcom_qg_probe(struct platform_device *pdev)
+ 
+ 	chip->dev = &pdev->dev;
+ 
++	ret = devm_mutex_init(chip->dev, &chip->lock);
++	if (ret)
++		return ret;
++
++	ret = devm_delayed_work_autocancel(chip->dev, &chip->soc_work,
++					   qcom_qg_soc_work);
++	if (ret)
++		return ret;
++
+ 	/* Regmap */
+ 	chip->regmap = dev_get_regmap(chip->dev->parent, NULL);
+ 	if (!chip->regmap)
+@@ -355,24 +599,16 @@ static int qcom_qg_probe(struct platform_device *pdev)
+ 		return dev_err_probe(chip->dev, ret,
+ 				     "Couldn't read base address\n");
+ 
+-	/* The subtype tells the IBAT ADC range and thus the current LSB */
+-	ret = regmap_read(chip->regmap, chip->base + QG_PERPH_SUBTYPE_REG, &subtype);
++	/*
++	 * The current ADC range depends on the QG variant, reported in the
++	 * peripheral subtype (downstream qg-util.c qg_iraw_to_ua()): 5 A parts
++	 * are 152.588 uA/LSB, 10 A parts 305.176 uA/LSB.
++	 */
++	ret = regmap_read(chip->regmap, chip->base + QG_PERPH_SUBTYPE_REG, &val);
+ 	if (ret)
+-		return dev_err_probe(chip->dev, ret,
+-				     "Couldn't read subtype\n");
+-
+-	switch (subtype) {
+-	case QG_ADC_IBAT_10A:
+-		chip->ibat_lsb_na = 305176;
+-		break;
+-	default:
+-		dev_warn(chip->dev, "Unknown subtype %#x, assuming 5A range\n",
+-			 subtype);
+-		fallthrough;
+-	case QG_ADC_IBAT_5A:
+-		chip->ibat_lsb_na = 152588;
+-		break;
+-	}
++		return dev_err_probe(chip->dev, ret, "Couldn't read subtype\n");
++	chip->ibat_lsb_na = val == QG_SUBTYPE_ADC_IBAT_5A ? 152588 : 305176;
++	dev_dbg(chip->dev, "subtype %#x, %u nA/LSB\n", val, chip->ibat_lsb_na);
+ 
+ 	/* ADC for thermal channel */
+ 	chip->batt_therm_chan = devm_iio_channel_get(chip->dev, "batt-therm");
+@@ -386,11 +622,6 @@ static int qcom_qg_probe(struct platform_device *pdev)
+ 		return dev_err_probe(chip->dev, PTR_ERR(chip->sdam),
+ 				     "Couldn't get SDAM nvmem device\n");
+ 
+-	chip->msoc = -1;
+-	ret = devm_mutex_init(chip->dev, &chip->lock);
+-	if (ret)
+-		return ret;
+-
+ 	psy_cfg.drv_data = chip;
+ 	psy_cfg.fwnode = dev_fwnode(chip->dev);
+ 
+@@ -407,8 +638,12 @@ static int qcom_qg_probe(struct platform_device *pdev)
+ 		return dev_err_probe(chip->dev, ret,
+ 				     "Failed to get battery info\n");
+ 
++	qcom_qg_init_charge(chip);
++
+ 	platform_set_drvdata(pdev, chip);
+ 
++	queue_delayed_work(system_freezable_wq, &chip->soc_work, 0);
++
+ 	return 0;
+ }
+ 
+diff --git a/drivers/power/supply/qcom_smbx.c b/drivers/power/supply/qcom_smbx.c
+index b631af20b..bc259ff0f 100644
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -13,6 +13,7 @@
+ #include <linux/iio/consumer.h>
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
++#include <linux/math64.h>
+ #include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+@@ -74,6 +75,18 @@ enum smb_generation {
+ #define SMB2_SOC_LT_CHG_RECHARGE_THRESH_SEL_BIT		BIT(2)
+ #define SMB2_VBT_LT_CHG_RECHARGE_THRESH_SEL_BIT		BIT(1)
+ 
++/*
++ * SMB5 ADC-based charge termination (downstream smb5-reg.h / qpnp-smb5.c).
++ * The thresholds are signed big-endian 16-bit values in units of
++ * 10 A / 32767, negative meaning charge current. Termination fires in
++ * taper once the battery current rises above the UP threshold.
++ */
++#define SMB5_CHGR_ADC_ITERM_UP_THD_MSB			0x67
++#define SMB5_ADC_ITERM_RANGE_UA				10000000
++#define SMB5_ADC_ITERM_MASK				32767
++#define SMB5_CHGR_ENG_CHARGING_CFG			0xC0
++#define SMB5_CHGR_ITERM_USE_ANALOG_BIT			BIT(3)
++
+ #define SMB5_CHARGE_RCHG_SOC_THRESHOLD_CFG_REG		0x7D
+ #define SMB5_CHARGE_RCHG_SOC_THRESHOLD_CFG_MASK		GENMASK(7, 0)
+ 
+@@ -1018,6 +1031,51 @@ struct smb_match_data pm7250b_match_data = {
+ };
+ 
+ 
++/*
++ * Program the ADC termination threshold from the battery's
++ * charge-term-current-microamp. Without it the hardware keeps whatever
++ * the bootloader left there.
++ */
++static int smb5_set_term_current(struct smb_chip *chip)
++{
++	int iterm_ua = chip->batt_info->charge_term_current_ua;
++	unsigned int cfg;
++	s16 raw;
++	u8 buf[2];
++	int rc;
++
++	if (chip->gen != SMB5 || iterm_ua <= 0)
++		return 0;
++
++	if (iterm_ua > SMB5_ADC_ITERM_RANGE_UA)
++		return dev_err_probe(chip->dev, -EINVAL,
++				     "termination current %d uA out of range\n",
++				     iterm_ua);
++
++	raw = -div_s64((s64)iterm_ua * SMB5_ADC_ITERM_MASK,
++		       SMB5_ADC_ITERM_RANGE_UA);
++	buf[0] = (u16)raw >> 8;
++	buf[1] = (u16)raw & 0xff;
++
++	rc = regmap_bulk_write(chip->regmap,
++			       chip->base + SMB5_CHGR_ADC_ITERM_UP_THD_MSB,
++			       buf, sizeof(buf));
++	if (rc < 0)
++		return dev_err_probe(chip->dev, rc,
++				     "Couldn't set termination current\n");
++
++	rc = regmap_read(chip->regmap, chip->base + SMB5_CHGR_ENG_CHARGING_CFG,
++			 &cfg);
++	if (!rc && (cfg & SMB5_CHGR_ITERM_USE_ANALOG_BIT))
++		dev_warn(chip->dev,
++			 "analog termination selected, ADC threshold unused\n");
++
++	dev_dbg(chip->dev, "termination current %d uA (raw %#06x)\n",
++		iterm_ua, (u16)raw);
++
++	return 0;
++}
++
+ static int smb_init_hw(struct smb_chip *chip, const struct smb_init_register *init_seq, size_t len)
+ {
+ 	int rc, i;
+@@ -1189,6 +1247,10 @@ static int smb_probe(struct platform_device *pdev)
+ 	}
+ 
+ skip_float_voltage:
++	rc = smb5_set_term_current(chip);
++	if (rc < 0)
++		return rc;
++
+ 	rc = smb_init_irq(chip, &irq, "bat-ov", smb_handle_batt_overvoltage);
+ 	if (rc < 0)
+ 		return rc;
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index ef1541084..6fb12ea54 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -8371,15 +8371,20 @@ static int tcpm_fw_get_caps(struct tcpm_port *port, struct fwnode_handle *fwnode
+ 		}
+ 	}
+ 
+-	port->pds = devm_kcalloc(port->dev, port->pd_count, sizeof(struct usb_power_delivery *),
+-				 GFP_KERNEL);
++	/*
++	 * Both arrays are walked up to a NULL entry (the typec class
++	 * select_usb_power_delivery attribute, tcpm_find_pd_data()), so
++	 * allocate one terminating slot past the last capability set.
++	 */
++	port->pds = devm_kcalloc(port->dev, port->pd_count + 1,
++				 sizeof(struct usb_power_delivery *), GFP_KERNEL);
+ 	if (!port->pds) {
+ 		ret = -ENOMEM;
+ 		goto put_capabilities;
+ 	}
+ 
+-	port->pd_list = devm_kcalloc(port->dev, port->pd_count, sizeof(struct pd_data *),
+-				     GFP_KERNEL);
++	port->pd_list = devm_kcalloc(port->dev, port->pd_count + 1,
++				     sizeof(struct pd_data *), GFP_KERNEL);
+ 	if (!port->pd_list) {
+ 		ret = -ENOMEM;
+ 		goto put_capabilities;
+diff --git a/sound/soc/codecs/lpass-rx-macro.c b/sound/soc/codecs/lpass-rx-macro.c
+index 1737d525c..ce6924a5b 100644
+--- a/sound/soc/codecs/lpass-rx-macro.c
++++ b/sound/soc/codecs/lpass-rx-macro.c
+@@ -3984,6 +3984,15 @@ static int rx_macro_runtime_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
++	/* A stopped ADSP leaves the clock off without an error, and register access then hangs */
++	if (!__clk_is_enabled(rx->mclk)) {
++		dev_err(dev, "MCLK did not start, is the ADSP down?\n");
++		regcache_cache_only(rx->regmap, true);
++		regcache_mark_dirty(rx->regmap);
++		pm_clk_suspend(dev);
++		return -EIO;
++	}
++
+ 	regcache_cache_only(rx->regmap, false);
+ 	ret = regcache_sync(rx->regmap);
+ 	if (ret) {
+diff --git a/sound/soc/codecs/lpass-tx-macro.c b/sound/soc/codecs/lpass-tx-macro.c
+index a8e83eb60..933e79aa8 100644
+--- a/sound/soc/codecs/lpass-tx-macro.c
++++ b/sound/soc/codecs/lpass-tx-macro.c
+@@ -2422,6 +2422,15 @@ static int tx_macro_runtime_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
++	/* A stopped ADSP leaves the clock off without an error, and register access then hangs */
++	if (!__clk_is_enabled(tx->mclk)) {
++		dev_err(dev, "MCLK did not start, is the ADSP down?\n");
++		regcache_cache_only(tx->regmap, true);
++		regcache_mark_dirty(tx->regmap);
++		pm_clk_suspend(dev);
++		return -EIO;
++	}
++
+ 	regcache_cache_only(tx->regmap, false);
+ 	ret = regcache_sync(tx->regmap);
+ 	if (ret) {
+diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
+index dbc5795b9..269bca79a 100644
+--- a/sound/soc/codecs/lpass-va-macro.c
++++ b/sound/soc/codecs/lpass-va-macro.c
+@@ -1746,6 +1746,15 @@ static int va_macro_runtime_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
++	/* A stopped ADSP leaves the clock off without an error, and register access then hangs */
++	if (!__clk_is_enabled(va->mclk)) {
++		dev_err(dev, "MCLK did not start, is the ADSP down?\n");
++		regcache_cache_only(va->regmap, true);
++		regcache_mark_dirty(va->regmap);
++		pm_clk_suspend(dev);
++		return -EIO;
++	}
++
+ 	regcache_cache_only(va->regmap, false);
+ 
+ 	ret = regcache_sync(va->regmap);
+diff --git a/sound/soc/codecs/wcd937x-sdw.c b/sound/soc/codecs/wcd937x-sdw.c
+index 1ad75c226..229461353 100644
+--- a/sound/soc/codecs/wcd937x-sdw.c
++++ b/sound/soc/codecs/wcd937x-sdw.c
+@@ -1004,6 +1004,13 @@ static int wcd9370_probe(struct sdw_slave *pdev,
+ 		master_ch_mask_size = of_property_count_u8_elems(dev->of_node,
+ 								 "qcom,tx-channel-mapping");
+ 
++		/* One entry per channel in wcd937x_sdw_tx_ch_info[], no more */
++		if (master_ch_mask_size > (int)ARRAY_SIZE(wcd937x_sdw_tx_ch_info)) {
++			dev_warn(dev, "qcom,tx-channel-mapping: %d entries, using the first %d\n",
++				 master_ch_mask_size, (int)ARRAY_SIZE(wcd937x_sdw_tx_ch_info));
++			master_ch_mask_size = ARRAY_SIZE(wcd937x_sdw_tx_ch_info);
++		}
++
+ 		if (master_ch_mask_size)
+ 			ret = of_property_read_u8_array(dev->of_node, "qcom,tx-channel-mapping",
+ 							master_ch_mask, master_ch_mask_size);
+@@ -1011,6 +1018,12 @@ static int wcd9370_probe(struct sdw_slave *pdev,
+ 		master_ch_mask_size = of_property_count_u8_elems(dev->of_node,
+ 								 "qcom,rx-channel-mapping");
+ 
++		if (master_ch_mask_size > (int)ARRAY_SIZE(wcd937x_sdw_rx_ch_info)) {
++			dev_warn(dev, "qcom,rx-channel-mapping: %d entries, using the first %d\n",
++				 master_ch_mask_size, (int)ARRAY_SIZE(wcd937x_sdw_rx_ch_info));
++			master_ch_mask_size = ARRAY_SIZE(wcd937x_sdw_rx_ch_info);
++		}
++
+ 		if (master_ch_mask_size)
+ 			ret = of_property_read_u8_array(dev->of_node, "qcom,rx-channel-mapping",
+ 							master_ch_mask, master_ch_mask_size);
+diff --git a/sound/soc/codecs/wcd937x.c b/sound/soc/codecs/wcd937x.c
+index fd97de937..8be40b527 100644
+--- a/sound/soc/codecs/wcd937x.c
++++ b/sound/soc/codecs/wcd937x.c
+@@ -2944,7 +2944,12 @@ static int wcd937x_probe(struct platform_device *pdev)
+ 				"us-euro swap Control GPIO not found\n");
+ 
+ 	cfg = &wcd937x->mbhc_cfg;
+-	cfg->swap_gnd_mic = wcd937x_swap_gnd_mic;
++	/*
++	 * Only offer the GND/MIC swap when there is a switch to flip. Without
++	 * one the callback would claim a swap that never happened.
++	 */
++	if (wcd937x->us_euro_gpio)
++		cfg->swap_gnd_mic = wcd937x_swap_gnd_mic;
+ 
+ 	ret = devm_regulator_bulk_get_enable(dev, ARRAY_SIZE(wcd937x_supplies),
+ 					     wcd937x_supplies);
+diff --git a/sound/soc/qcom/qdsp6/q6afe.c b/sound/soc/qcom/qdsp6/q6afe.c
+index c586e710c..850b5f119 100644
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -1166,7 +1166,6 @@ static int q6afe_set_param(struct q6afe *afe, struct q6afe_port *port,
+ 	pdata->param_id = param_id;
+ 	pdata->param_size = psize;
+ 
+-	//printk(KERN_INFO "%s DBG\n", __func__);
+ 	//print_hex_dump(KERN_INFO, "q6afe ", DUMP_PREFIX_NONE,
+ 	//	       16, 1, p, pkt_size, 0);
+ 	ret = afe_apr_send_pkt(afe, pkt, port, AFE_SVC_CMD_SET_PARAM);
+@@ -1587,7 +1586,6 @@ int q6afe_i2s_port_prepare(struct q6afe_port *port, struct q6afe_i2s_cfg *cfg)
+ 
+ 	// FINDME this is pretty close to downstream msm_dai_q6_mi2s_get_lineconfig
+ 	num_sd_lines = hweight_long(cfg->sd_line_mask);
+-	printk(KERN_ERR "%s:%d num_sd_lines=0x%x cfg->sd_line_mask=0x%x\n", __func__, __LINE__, num_sd_lines, cfg->sd_line_mask);
+ 
+ 	switch (num_sd_lines) {
+ 	case 0:
+@@ -1696,7 +1694,6 @@ int q6afe_i2s_port_prepare(struct q6afe_port *port, struct q6afe_i2s_cfg *cfg)
+ 		break;
+ 	}
+ 
+-	printk(KERN_ERR "%s:%d DBG num_sd_lines=0x%x mono_stereo=0x%x channel_mode=0x%x\n", __func__, __LINE__, num_sd_lines, pcfg->i2s_cfg.mono_stereo, pcfg->i2s_cfg.channel_mode);
+ 	return 0;
+ }
+ EXPORT_SYMBOL_GPL(q6afe_i2s_port_prepare);
+@@ -2003,7 +2000,6 @@ static int q6afe_probe(struct apr_device *adev)
+ 	struct q6afe *afe;
+ 	struct device *dev = &adev->dev;
+ 
+-	printk(KERN_ERR "%s:%d DBG\n", __func__, __LINE__);
+ 
+ 	afe = devm_kzalloc(dev, sizeof(*afe), GFP_KERNEL);
+ 	if (!afe)
+@@ -2019,7 +2015,6 @@ static int q6afe_probe(struct apr_device *adev)
+ 
+ 	dev_set_drvdata(dev, afe);
+ 
+-	printk(KERN_ERR "%s:%d DBG\n", __func__, __LINE__);
+ 	return devm_of_platform_populate(dev);
+ }
+ 

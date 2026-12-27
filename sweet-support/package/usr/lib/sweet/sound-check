@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs once after login, next to the sound server (WirePlumber). If the sound card appears while the login screen's
+# sound server is still running, both check it at the same moment. Both then miss the speakers and don't try again.
+# This looks whether the speakers were found, and if not restarts the user's own sound server. It never touches the
+# audio processor or the drivers.
+S=${SWEET_TEST_ROOT:-}
+tick=${SWEET_TICK:-0.5}
+card() { grep -q 'Redmi Note 10 Pro' "$S/proc/asound/cards" 2>/dev/null; }
+gave_up() { [ "$(systemctl show -P ActiveState sweet-audio.service 2>/dev/null)" = failed ]; }
+# "HiFi" is the sound profile with the speakers, from /usr/share/alsa/ucm2/Xiaomi/sweet/HiFi.conf
+speakers() { timeout 5 pw-dump 2>/dev/null | grep -q '"name": "HiFi'; }
+look() { n=$1; while [ "$n" -gt 0 ]; do speakers && return 0; sleep "$tick"; n=$((n-1)); done; return 1; }
+
+n=120
+until card; do
+    if gave_up || [ "$n" -le 0 ]; then echo "there is no sound card"; exit 0; fi
+    sleep "$tick"; n=$((n-1))
+done
+# 8 tries take about 45 seconds, longer than the login screen keeps its own sound server
+restarts=0
+until look 10; do
+    if [ "$restarts" -ge 8 ]; then echo "still no speakers after $restarts restarts of the sound server"; exit 1; fi
+    restarts=$((restarts+1))
+    echo "the sound server missed the speakers, restarting it (attempt $restarts)"
+    systemctl --user restart wireplumber.service
+done
+echo "speakers found (restarts: $restarts)"

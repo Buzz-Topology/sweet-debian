@@ -1,0 +1,163 @@
+diff --git a/src/Backends/WaylandBackend.cpp b/src/Backends/WaylandBackend.cpp
+index 664ed0e..270986c 100644
+--- a/src/Backends/WaylandBackend.cpp
++++ b/src/Backends/WaylandBackend.cpp
+@@ -534,6 +534,9 @@ namespace gamescope
+ 
+         std::atomic<std::shared_ptr<zwp_relative_pointer_v1>> m_pRelativePointer = nullptr;
+         std::unordered_set<uint32_t> m_uScancodesHeld;
++        std::unordered_map<int32_t, CWaylandPlane *> m_pTouchPlanes; // The plane that each finger went down on.
++
++        bool GetTouchPosition( CWaylandPlane *pPlane, wl_fixed_t fSurfaceX, wl_fixed_t fSurfaceY, double *pflX, double *pflY );
+ 
+         void Wayland_Registry_Global( wl_registry *pRegistry, uint32_t uName, const char *pInterface, uint32_t uVersion );
+         static const wl_registry_listener s_RegistryListener;
+@@ -562,6 +565,12 @@ namespace gamescope
+         void Wayland_Keyboard_RepeatInfo( wl_keyboard *pKeyboard, int32_t nRate, int32_t nDelay );
+         static const wl_keyboard_listener s_KeyboardListener;
+ 
++        void Wayland_Touch_Down( wl_touch *pTouch, uint32_t uSerial, uint32_t uTime, wl_surface *pSurface, int32_t nId, wl_fixed_t fSurfaceX, wl_fixed_t fSurfaceY );
++        void Wayland_Touch_Up( wl_touch *pTouch, uint32_t uSerial, uint32_t uTime, int32_t nId );
++        void Wayland_Touch_Motion( wl_touch *pTouch, uint32_t uTime, int32_t nId, wl_fixed_t fSurfaceX, wl_fixed_t fSurfaceY );
++        void Wayland_Touch_Cancel( wl_touch *pTouch );
++        static const wl_touch_listener s_TouchListener;
++
+ 	    void Wayland_RelativePointer_RelativeMotion( zwp_relative_pointer_v1 *pRelativePointer, uint32_t uTimeHi, uint32_t uTimeLo, wl_fixed_t fDx, wl_fixed_t fDy, wl_fixed_t fDxUnaccel, wl_fixed_t fDyUnaccel );
+         static const zwp_relative_pointer_v1_listener s_RelativePointerListener;
+     };
+@@ -597,6 +606,16 @@ namespace gamescope
+         .modifiers     = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_Keyboard_Modifiers ),
+         .repeat_info   = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_Keyboard_RepeatInfo ),
+     };
++    const wl_touch_listener CWaylandInputThread::s_TouchListener =
++    {
++        .down        = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_Touch_Down ),
++        .up          = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_Touch_Up ),
++        .motion      = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_Touch_Motion ),
++        .frame       = WAYLAND_NULL(),
++        .cancel      = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_Touch_Cancel ),
++        .shape       = WAYLAND_NULL(),
++        .orientation = WAYLAND_NULL(),
++    };
+     const zwp_relative_pointer_v1_listener CWaylandInputThread::s_RelativePointerListener =
+     {
+         .relative_motion = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_RelativePointer_RelativeMotion ),
+@@ -2387,6 +2406,10 @@ namespace gamescope
+ 
+     void CWaylandBackend::UpdateCursor()
+     {
++        // Phones and tablets have no pointer
++        if ( !m_pPointer )
++            return;
++
+         bool bUseHostCursor = false;
+ 
+         if ( cv_wayland_mouse_warp_without_keyboard_focus )
+@@ -2821,6 +2844,10 @@ namespace gamescope
+     {
+         if ( bRelative == !!m_pRelativePointer.load() )
+             return;
++
++        if ( bRelative && !m_pPointer )
++            return;
++
+         // This constructors/destructors the display's mutex, so should be safe to do across threads.
+         if ( !bRelative )
+         {
+@@ -2970,6 +2997,21 @@ namespace gamescope
+                 wl_keyboard_add_listener( m_pKeyboard, &s_KeyboardListener, this );
+             }
+         }
++
++        if ( !!( uCapabilities & WL_SEAT_CAPABILITY_TOUCH ) != !!m_pTouch )
++        {
++            if ( m_pTouch )
++            {
++                Wayland_Touch_Cancel( m_pTouch );
++                wl_touch_release( m_pTouch );
++                m_pTouch = nullptr;
++            }
++            else
++            {
++                m_pTouch = wl_seat_get_touch( m_pSeat );
++                wl_touch_add_listener( m_pTouch, &s_TouchListener, this );
++            }
++        }
+     }
+ 
+     void CWaylandInputThread::Wayland_Seat_Name( wl_seat *pSeat, const char *pName )
+@@ -2977,6 +3019,74 @@ namespace gamescope
+         xdg_log.infof( "Seat name: %s", pName );
+     }
+ 
++    // Touch
++
++    bool CWaylandInputThread::GetTouchPosition( CWaylandPlane *pPlane, wl_fixed_t fSurfaceX, wl_fixed_t fSurfaceY, double *pflX, double *pflY )
++    {
++        auto oState = pPlane->GetCurrentState();
++        if ( !oState )
++            return false;
++
++        uint32_t uScale = oState->uFractionalScale;
++
++        *pflX = ( wl_fixed_to_double( fSurfaceX ) * uScale / 120.0 + oState->nDestX ) / g_nOutputWidth;
++        *pflY = ( wl_fixed_to_double( fSurfaceY ) * uScale / 120.0 + oState->nDestY ) / g_nOutputHeight;
++        return true;
++    }
++
++    void CWaylandInputThread::Wayland_Touch_Down( wl_touch *pTouch, uint32_t uSerial, uint32_t uTime, wl_surface *pSurface, int32_t nId, wl_fixed_t fSurfaceX, wl_fixed_t fSurfaceY )
++    {
++        if ( !IsSurfacePlane( pSurface ) )
++            return;
++
++        CWaylandPlane *pPlane = (CWaylandPlane *)wl_surface_get_user_data( pSurface );
++        if ( !pPlane )
++            return;
++
++        double flX, flY;
++        if ( !GetTouchPosition( pPlane, fSurfaceX, fSurfaceY, &flX, &flY ) )
++            return;
++
++        m_pTouchPlanes[ nId ] = pPlane;
++
++        wlserver_lock();
++        wlserver_touchdown( flX, flY, nId, ++m_uFakeTimestamp );
++        wlserver_unlock();
++    }
++    void CWaylandInputThread::Wayland_Touch_Up( wl_touch *pTouch, uint32_t uSerial, uint32_t uTime, int32_t nId )
++    {
++        if ( !m_pTouchPlanes.erase( nId ) )
++            return;
++
++        wlserver_lock();
++        wlserver_touchup( nId, ++m_uFakeTimestamp );
++        wlserver_unlock();
++    }
++    void CWaylandInputThread::Wayland_Touch_Motion( wl_touch *pTouch, uint32_t uTime, int32_t nId, wl_fixed_t fSurfaceX, wl_fixed_t fSurfaceY )
++    {
++        auto iter = m_pTouchPlanes.find( nId );
++        if ( iter == m_pTouchPlanes.end() )
++            return;
++
++        double flX, flY;
++        if ( !GetTouchPosition( iter->second, fSurfaceX, fSurfaceY, &flX, &flY ) )
++            return;
++
++        wlserver_lock();
++        wlserver_touchmotion( flX, flY, nId, ++m_uFakeTimestamp );
++        wlserver_unlock();
++    }
++    void CWaylandInputThread::Wayland_Touch_Cancel( wl_touch *pTouch )
++    {
++        // The compositor took over, eg. for a swipe from the edge.
++        wlserver_lock();
++        for ( const auto &iter : m_pTouchPlanes )
++            wlserver_touchup( iter.first, ++m_uFakeTimestamp );
++        wlserver_unlock();
++
++        m_pTouchPlanes.clear();
++    }
++
+     // Pointer
+ 
+     void CWaylandInputThread::Wayland_Pointer_Enter( wl_pointer *pPointer, uint32_t uSerial, wl_surface *pSurface, wl_fixed_t fSurfaceX, wl_fixed_t fSurfaceY )

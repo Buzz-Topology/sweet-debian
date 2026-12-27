@@ -1,0 +1,38 @@
+#!/bin/sh
+# Waits until the audio/sensor processor (ADSP) has started properly, restarts it if it is stuck,
+# and only then loads the sound drivers.
+S=${SWEET_TEST_ROOT:-}
+ready=$S/run/sweet-adsp/ready
+tick=${SWEET_TICK:-0.5}
+
+adsp() { for r in "$S"/sys/class/remoteproc/remoteproc*; do [ "$(cat "$r/name" 2>/dev/null)" = adsp ] && { echo "$r"; return; }; done; }
+wait_for() { n=$1; shift; while [ "$n" -gt 0 ]; do "$@" && return 0; sleep "$tick"; n=$((n-1)); done; return 1; }
+running() { r=$(adsp); [ -n "$r" ] && [ "$(cat "$r/state")" = running ]; }
+healthy() { [ -e "$ready" ]; }
+card() { grep -q 'Redmi Note 10 Pro' "$S/proc/asound/cards" 2>/dev/null; }
+
+if card; then echo "sound card is already there"; exit 0; fi
+wait_for 60 running || { echo "the audio processor is not running"; exit 1; }
+# The sound chip (WCD9370) failed to start on 3 of 5 boots where the processor had been running since
+# power-on, and on none of those where it was restarted first. So restart it once even when it is healthy.
+# This must stay before modprobe: restarting it with a sound card loaded loses the sound.
+restarts=0
+while :; do
+    if wait_for 14 healthy; then
+        [ "$restarts" -gt 0 ] && break
+        echo "restarting the audio processor once, so that the sound chip starts reliably"
+    elif [ "$restarts" -ge 4 ]; then
+        echo "still stuck after 4 restarts, sound stays off this time"; exit 1
+    else
+        echo "stuck at start, restarting the audio processor (attempt $((restarts+1)))"
+    fi
+    r=$(adsp)
+    rm -f "$ready"
+    echo stop > "$r/state"; sleep 1; echo start > "$r/state"
+    wait_for 20 running || { echo "it did not come back"; exit 1; }
+    restarts=$((restarts+1))
+done
+echo "audio processor is ready (restarts: $restarts)"
+modprobe -a q6afe-clocks snd-soc-lpass-va-macro snd-soc-lpass-tx-macro snd-soc-lpass-rx-macro soundwire-qcom snd-soc-wcd937x-sdw snd-soc-wcd937x snd-soc-sm8250
+wait_for 40 card || { echo "the drivers are loaded but no sound card appeared"; exit 1; }
+echo "sound card is ready"

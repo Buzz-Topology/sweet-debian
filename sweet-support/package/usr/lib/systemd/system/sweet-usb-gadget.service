@@ -1,0 +1,11 @@
+[Unit]
+Description=USB network and serial gadget
+After=local-fs.target systemd-machine-id-commit.service
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sweet/usb-gadget
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+#!/bin/sh
+# The controller has no address of its own under Linux: derive a stable one.
+id=$( (cat /etc/machine-id; echo bt) | sha256sum | cut -c1-10 | sed 's/../&:/g;s/:$//')
+yes | timeout 5 btmgmt -i hci0 power off >/dev/null 2>&1
+for _ in 1 2 3 4 5; do
+    yes | timeout 5 btmgmt -i hci0 public-addr "02:$id" && exit 0
+    sleep 1
+done
+exit 1

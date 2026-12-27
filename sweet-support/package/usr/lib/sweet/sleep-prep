@@ -1,0 +1,68 @@
+#!/bin/sh
+# Prepares the phone for sleep (s2idle) and puts everything back afterwards. Used by sweet-sleep.service.
+# If "pre" fails, the phone does not go to sleep.
+R=${SWEET_TEST_ROOT:-}; T=${SWEET_TICK:-1}
+run=$R/run/sweet-sleep
+btw=$R/sys/devices/platform/soc@0/8c0000.geniqup/88c000.serial/power/wakeup
+svcs="iio-sensor-proxy sweet-adsp-sensors sweet-adsp-root"
+dog() { grep -q watchdog_timer_expired "$R/proc/timer_list"; }
+fail() { echo "not going to sleep: $*"; exit 1; }
+
+pre() {
+    [ "$(systemctl is-active sweet-audio)" = activating ] && fail "the sound card is still starting"
+    mkdir -p "$run"; : > "$run/idle"
+
+    # U-Boot leaves the hardware watchdog running, and the driver stops it for sleep only when a program had
+    # opened it. In a deeper sleep nothing would feed it, so it could reset the phone. In this light sleep the
+    # kernel may still feed it, but that is not tested. Writing V and closing it turns it off until the next
+    # restart.
+    if dog; then
+        printf V > "$R/dev/watchdog0" || fail "the watchdog can't be opened"
+        n=5; while dog && [ $n -gt 0 ]; do sleep "$T"; n=$((n-1)); done
+        dog && fail "the watchdog is still running"
+    fi
+
+    # Deeper idle states during sleep reset other phones like this one. They work normally while awake.
+    found=
+    for d in "$R"/sys/devices/system/cpu/cpu[0-9]*/cpuidle/state[1-9]*/disable; do
+        [ -e "$d" ] || continue
+        found=1
+        [ "$(cat "$d")" = 0 ] || continue
+        echo "$d" >> "$run/idle"; echo 1 > "$d"
+        [ "$(cat "$d")" = 1 ] || fail "can't turn off $d"
+    done
+    [ -n "$found" ] || fail "no idle states found"
+
+    # The Bluetooth port would end every sleep after a second
+    cat "$btw" > "$run/bt" && echo disabled > "$btw"
+
+    # Frozen during sleep, these crash the audio processor when the phone wakes up
+    : > "$run/services"
+    systemctl stop $svcs || fail "the sensor services did not stop"
+
+    # The clock keeps running in this light sleep, so after about 3 minutes systemd would take its frozen
+    # services for hung ones and kill them when the phone wakes up
+    systemctl service-watchdogs no || fail "the service watchdogs can't be paused"
+    echo "ready for sleep"
+}
+
+post() {
+    [ -d "$run" ] || return 0
+    [ -e "$run/idle" ] && while read -r d; do echo 0 > "$d"; done < "$run/idle"
+    [ -s "$run/bt" ] && cat "$run/bt" > "$btw"
+    if [ -e "$run/services" ]; then
+        systemctl start sweet-adsp-root sweet-adsp-sensors
+        # The sensor process reads its files only once, so nothing writes this marker again after a plain
+        # restart of its file service, and screen rotation would wait for it forever
+        n=3; while [ ! -e "$R/run/sweet-adsp/ready" ] && [ $n -gt 0 ]; do sleep "$T"; n=$((n-1)); done
+        if [ ! -e "$R/run/sweet-adsp/ready" ] && qrtr-lookup 400 | grep -qE '^ +400 '; then
+            setpriv --reuid fastrpc --regid fastrpc --clear-groups touch "$R/run/sweet-adsp/ready"
+        fi
+        systemctl start --no-block iio-sensor-proxy
+    fi
+    systemctl service-watchdogs yes
+    rm -rf "$run"
+    echo "everything put back after sleep"
+}
+
+case "$1" in pre) pre;; post) post;; *) echo "usage: $0 pre|post"; exit 2;; esac

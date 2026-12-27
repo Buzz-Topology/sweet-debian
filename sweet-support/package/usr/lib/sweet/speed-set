@@ -1,0 +1,25 @@
+#!/bin/sh
+# speed-set fast|cool|standard: runs as root through sweet-speed@.service. Only uses speeds the chips offer
+# themselves. Slowing down when hot keeps working in every mode. A restart always goes back to standard.
+S=${SWEET_TEST_ROOT:-}
+mode=$1
+gpu=$S/sys/class/devfreq/5000000.gpu
+little=$S/sys/devices/system/cpu/cpufreq/policy0
+big=$S/sys/devices/system/cpu/cpufreq/policy6
+bad=0
+put() { [ -e "$2" ] || { echo "missing: $2"; bad=1; return; }; echo "$1" > "$2" || { echo "could not write $1 to $2"; bad=1; }; }
+cpu() { # folder lowest highest
+    # first open the range fully, so that the lowest is never above the highest
+    put "$(cat "$1/cpuinfo_min_freq")" "$1/scaling_min_freq"; put "${3:-$(cat "$1/cpuinfo_max_freq")}" "$1/scaling_max_freq"
+    [ -z "$2" ] || put "$2" "$1/scaling_min_freq"; }
+gfx() { put 180000000 "$gpu/min_freq"; put "$2" "$gpu/max_freq"; put "$1" "$gpu/min_freq"; }
+case "$mode" in
+    # everything at its top speed all the time; the heat limits can still lower it
+    fast)     cpu "$little" "$(cat "$little/cpuinfo_max_freq")" ""; cpu "$big" "$(cat "$big/cpuinfo_max_freq")" ""; gfx 800000000 800000000;;
+    cool)     cpu "$little" "" 1324800;  cpu "$big" "" 1555200;  gfx 180000000 565000000;;
+    standard) cpu "$little" "" "";       cpu "$big" "" "";       gfx 180000000 800000000;;
+    *) echo "usage: speed-set fast|cool|standard" >&2; exit 2;;
+esac
+[ "$bad" = 0 ] || exit 1
+echo "$mode" > "$S/run/sweet-speed"
+echo "speed mode: $mode"

@@ -1,0 +1,13 @@
+Package: sweet-support
+Version: 1.0-21
+Architecture: arm64
+Section: misc
+Priority: optional
+Maintainer: Local build <root@localhost>
+Depends: firmware-xiaomi-sweet, rmtfs, tqftpserv, dnsmasq-base, iproute2, bluez, initramfs-tools, systemd-boot, openssh-server, passwd, kmod, util-linux, alsa-utils, iio-sensor-proxy, qrtr-tools, libqmi-glib5, libprotobuf-c1, polkitd, zenity
+Conflicts: qcom-phone-utils
+Description: Device support for Debian on the Xiaomi Redmi Note 10 Pro (sweet)
+ USB network and serial console, boot configuration, modem start-up order,
+ audio profile, and work-arounds for hardware that mainline does not handle yet.
+ Conflicts with qcom-phone-utils because its kernel hook rewrites the boot
+ partition, which holds U-Boot on this phone.

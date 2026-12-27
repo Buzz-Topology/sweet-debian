@@ -1,0 +1,11 @@
+# The controller comes back whenever the USB-C port returns to device mode
+SUBSYSTEM=="udc", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="sweet-usb-gadget.service"
+# Stable Bluetooth address
+SUBSYSTEM=="bluetooth", ACTION=="add", KERNEL=="hci0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="sweet-bt-address.service"
+# Login on the USB serial port, only when the port exists
+SUBSYSTEM=="tty", ACTION=="add", KERNEL=="ttyGS0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="serial-getty@ttyGS0.service"
+# The audio/sensor processor needs its file services within 40 seconds, and again whenever it restarts
+SUBSYSTEM=="misc", KERNEL=="fastrpc-*", OWNER="fastrpc", GROUP="fastrpc", MODE="0660"
+SUBSYSTEM=="misc", ACTION=="add", KERNEL=="fastrpc-adsp", TAG+="systemd", ENV{SYSTEMD_WANTS}+="sweet-adsp-root.service sweet-adsp-sensors.service"
+# Motion sensor for screen rotation; Debian's 80-iio-sensor-proxy.rules then starts the sensor service
+SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-light"

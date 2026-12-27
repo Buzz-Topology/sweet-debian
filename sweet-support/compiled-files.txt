@@ -1,0 +1,9 @@
+usr/lib/firmware/7.3.10-sm7150+/device-tree/qcom/sm7150-xiaomi-sweet.dtb
+usr/lib/modules/7.3.10-sm7150+/updates/aw8695-haptics.ko
+usr/lib/modules/7.3.10-sm7150+/updates/snd-soc-lpass-rx-macro.ko
+usr/lib/modules/7.3.10-sm7150+/updates/snd-soc-lpass-tx-macro.ko
+usr/lib/modules/7.3.10-sm7150+/updates/snd-soc-lpass-va-macro.ko
+usr/lib/sweet/hexagonrpc/hexagonrpcd
+usr/lib/sweet/hexagonrpc/libhexagonrpc.so.0.4
+usr/lib/sweet/sensors/iio-sensor-proxy
+usr/lib/sweet/sensors/libssc.so.2

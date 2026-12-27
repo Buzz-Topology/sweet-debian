@@ -1,0 +1,36 @@
+#!/bin/sh
+# USB network (172.16.42.1) and serial console for the computer on the other end.
+set -e
+G=/sys/kernel/config/usb_gadget/sweet
+udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+[ -n "$udc" ] || { echo "no USB device controller yet"; exit 0; }
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+if [ ! -d "$G" ]; then
+    id=$(sha256sum /etc/machine-id | cut -c1-10)
+    mac() { echo "$1:$(echo "$id" | sed 's/../&:/g;s/:$//')"; }
+    mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" \
+             "$G/functions/ncm.usb0" "$G/functions/acm.GS0"
+    echo 0x1d6b > "$G/idVendor"
+    echo 0x0104 > "$G/idProduct"
+    echo 0xef > "$G/bDeviceClass"; echo 0x02 > "$G/bDeviceSubClass"; echo 0x01 > "$G/bDeviceProtocol"
+    echo "$id" > "$G/strings/0x409/serialnumber"
+    echo "Debian" > "$G/strings/0x409/manufacturer"
+    echo "Redmi Note 10 Pro" > "$G/strings/0x409/product"
+    echo "Network and serial" > "$G/configs/c.1/strings/0x409/configuration"
+    echo 500 > "$G/configs/c.1/MaxPower"
+    mac 02 > "$G/functions/ncm.usb0/host_addr"
+    mac 06 > "$G/functions/ncm.usb0/dev_addr"
+    ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/"
+    ln -s "$G/functions/acm.GS0" "$G/configs/c.1/"
+fi
+# With an accessory plugged in, the phone is the host and can't be a USB device at the same time. The udev rule starts
+# this again when the port changes back.
+if [ -z "$(cat "$G/UDC")" ] && ! { echo "$udc" > "$G/UDC"; } 2>/dev/null; then
+    if grep -qF '[host]' /sys/class/typec/port*/data_role 2>/dev/null; then echo "an accessory is plugged in, no USB network now"; exit 0; fi
+    echo "the USB port did not start" >&2; exit 1
+fi
+ifname=$(cat "$G/functions/ncm.usb0/ifname")
+ip addr replace 172.16.42.1/24 dev "$ifname"
+ip link set "$ifname" up
+echo "IFNAME=$ifname" > /run/sweet-usb.env
+systemctl --no-block restart sweet-usb-dhcp.service

@@ -1,0 +1,6 @@
+*.so
+*.deb
+__pycache__/
+gamescope/bin/
+gamescope/lib/
+gamescope/test/result.txt

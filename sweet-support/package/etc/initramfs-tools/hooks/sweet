@@ -1,0 +1,10 @@
+#!/bin/sh
+[ "$1" = prereqs ] && exit 0
+. /usr/share/initramfs-tools/hook-functions
+# GPU firmware: the display driver is built in and starts before the root is mounted.
+for f in qcom/a630_sqe.fw qcom/a630_gmu.bin qcom/sm7150/xiaomi/sweet/a615_zap.mbn; do add_firmware "$f"; done
+# Filesystem check: the root is named by partition label, which the standard hook cannot resolve.
+copy_exec /usr/sbin/fsck /usr/sbin
+copy_exec /usr/sbin/logsave /usr/sbin
+copy_exec /usr/sbin/e2fsck /usr/sbin
+ln -sf e2fsck "${DESTDIR}/usr/sbin/fsck.ext4"

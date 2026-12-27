@@ -1,0 +1,35 @@
+#!/bin/sh
+# sweet-speed                      shows the mode
+# sweet-speed fast|cool|standard   changes it
+# sweet-speed MODE command...      uses it only while the command runs. As Steam launch option:
+#                                  sweet-speed fast %command%
+# sweet-speed --ask                lets you pick in a window
+now() { cat /run/sweet-speed 2>/dev/null || echo standard; }
+# Steam's own libraries must not leak into system programs
+clean() { env -u LD_PRELOAD -u LD_LIBRARY_PATH "$@"; }
+change() { [ "$(now)" = "$1" ] || clean systemctl --no-ask-password start "sweet-speed@$1.service"; }
+case "$1" in
+    "") now; exit;;
+    --ask)
+        cur=$(now); on() { [ "$cur" = "$1" ] && echo TRUE || echo FALSE; }
+        pick=$(clean zenity --list --radiolist --title="Speed mode" --text="Now: $cur" --width=340 --height=320 \
+            --column="" --column="mode" --column="Mode" --hide-column=2 --print-column=2 \
+            "$(on standard)" standard "Standard: no changes" "$(on fast)" fast "Fast: always top speed, hot, short battery life" \
+            "$(on cool)" cool "Cool: slower, cooler, lasts longer") || exit 0
+        [ -n "$pick" ] || exit 0
+        change "$pick" || clean zenity --error --text="The speed mode could not be changed."
+        exit;;
+    fast|cool|standard) ;;
+    *) sed -n '2,6s/^# *//p' "$0" >&2; exit 2;;
+esac
+mode=$1; shift
+if [ $# = 0 ]; then change "$mode" && now; exit; fi
+before=$(now)
+change "$mode" || echo "sweet-speed: could not switch to $mode, starting anyway" >&2
+trap 'change "$before"' EXIT
+trap 'kill "$run" 2>/dev/null' TERM INT HUP
+"$@" & run=$!
+wait "$run"; code=$?
+# a signal ends the first wait early
+while kill -0 "$run" 2>/dev/null; do wait "$run"; code=$?; done
+exit "$code"

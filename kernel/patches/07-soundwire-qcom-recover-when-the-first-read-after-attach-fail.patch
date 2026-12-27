@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 26 Dec 2026 18:24:00 -0500
+Subject: [PATCH] soundwire: qcom: recover when the first read after attach
+ fails
+
+Now and then the first read from the WCD9370 after it attaches fails:
+
+  swrm_wait_for_rd_fifo_avail err read underflow
+  SDW_SCP_INTMASK1 write failed:-5
+  Slave 1 initialization failed: -5
+  swrm_wait_for_wr_fifo_avail err write overflow
+
+This runs in the interrupt handler, which is also what flushes the FIFO on
+CMD_ERROR. So the failed command blocks all that follow until the handler
+is done, and nobody sets the interrupt mask again. The codec then never
+reports that headphones were plugged in, until the next restart.
+
+Flush the FIFO where the read fails, and let the bus core try the transfer
+up to three more times.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/soundwire/qcom.c | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
+index fa5b5a749..c3d2ea95b 100644
+--- a/drivers/soundwire/qcom.c
++++ b/drivers/soundwire/qcom.c
+@@ -140,6 +140,7 @@
+ #define SWR_BROADCAST_CMD_ID					0x0F
+ #define SWR_MAX_CMD_ID						14
+ #define MAX_FIFO_RD_RETRY					3
++#define SWRM_XFER_RETRIES					3
+ #define SWR_OVERFLOW_RETRY_COUNT				30
+ #define SWRM_LINK_STATUS_RETRY_CNT				100
+ 
+@@ -560,8 +561,19 @@ static int qcom_swrm_cmd_fifo_rd_cmd(struct qcom_swrm_ctrl *ctrl,
+ 	/* wait for FIFO RD CMD complete to avoid overflow */
+ 	usleep_range(250, 255);
+ 
+-	if (swrm_wait_for_rd_fifo_avail(ctrl))
++	if (swrm_wait_for_rd_fifo_avail(ctrl)) {
++		/*
++		 * The failed command stays in the FIFO and blocks all later
++		 * ones. The interrupt handler flushes it on CMD_ERROR, but it
++		 * can't if it is the caller, as when a device attaches. Clear
++		 * the interrupt too, so that it doesn't flush good commands
++		 * later on.
++		 */
++		ctrl->reg_write(ctrl, SWRM_CMD_FIFO_CMD, SWRM_CMD_FIFO_FLUSH);
++		ctrl->reg_write(ctrl, ctrl->reg_layout[SWRM_REG_INTERRUPT_CLEAR],
++				SWRM_INTERRUPT_STATUS_CMD_ERROR);
+ 		return SDW_CMD_FAIL_OTHER;
++	}
+ 
+ 	do {
+ 		ctrl->reg_read(ctrl, ctrl->reg_layout[SWRM_REG_CMD_FIFO_RD_FIFO_ADDR],
+@@ -1654,6 +1666,8 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ 	prop->clk_freq = &qcom_swrm_freq_tbl[0];
+ 	prop->default_col = data->default_cols;
+ 	prop->default_row = data->default_rows;
++	/* The first read after a device attaches can fail, so try again */
++	prop->err_threshold = SWRM_XFER_RETRIES;
+ 
+ 	ctrl->reg_read(ctrl, SWRM_COMP_HW_VERSION, &ctrl->version);
+ 

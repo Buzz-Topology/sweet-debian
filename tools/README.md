@@ -1,0 +1,2 @@
+- `buzz.py COUNT MILLISECONDS` buzzes the vibration motor. Needs the group `input`.
+- `ir-send.py ADDRESS COMMAND` sends a NEC infrared code, for example `0x04 0x08` for the power button of a Vizio TV. Needs the group `video`.

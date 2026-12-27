@@ -1,0 +1,12 @@
+[Unit]
+Description=Mobile data path (IPA), started before the modem
+Before=rmtfs.service
+ConditionPathExists=!/var/lib/sweet-ipa-pending
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/sweet/ipa-start
+
+[Install]
+WantedBy=multi-user.target

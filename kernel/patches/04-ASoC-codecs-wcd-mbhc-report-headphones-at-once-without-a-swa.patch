@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 26 Dec 2026 14:46:26 -0500
+Subject: [PATCH] ASoC: codecs: wcd-mbhc: report headphones at once without a
+ swap switch
+
+When the first check sees a cross connection, the driver skips the plug
+type and only reports after a loop of 3 seconds. That is time to flip the
+switch that swaps ground and microphone. On boards without one there is
+nothing to flip, and headphones that merely look cross connected took
+more than 4 seconds to register, or could be reported as removed again.
+
+Go by the microphone line on such boards. The loop still corrects the
+type afterwards.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sound/soc/codecs/wcd-mbhc-v2.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/sound/soc/codecs/wcd-mbhc-v2.c b/sound/soc/codecs/wcd-mbhc-v2.c
+index 850be84d6..368cf59eb 100644
+--- a/sound/soc/codecs/wcd-mbhc-v2.c
++++ b/sound/soc/codecs/wcd-mbhc-v2.c
+@@ -1179,6 +1179,16 @@ static void wcd_correct_swch_plug(struct work_struct *work)
+ 		try++;
+ 	} while (try < mbhc->swap_thr);
+ 
++	/*
++	 * Without a switch to swap ground and microphone, nothing can be done
++	 * about a cross connection. Headphones that look like one still play,
++	 * so go by the microphone line and report them right away.
++	 */
++	if (cross_conn > 0 && !mbhc->cfg->swap_gnd_mic) {
++		dev_dbg(mbhc->dev, "cross connection found, but no switch\n");
++		cross_conn = 0;
++	}
++
+ 	if (cross_conn > 0) {
+ 		plug_type = MBHC_PLUG_TYPE_GND_MIC_SWAP;
+ 		dev_err(mbhc->dev, "cross connection found, Plug type %d\n",
+@@ -1243,6 +1253,9 @@ static void wcd_correct_swch_plug(struct work_struct *work)
+ 		if ((output_mv <= hs_threshold) && !is_pa_on) {
+ 			/* Check for cross connection*/
+ 			cross_conn = wcd_check_cross_conn(mbhc);
++			/* See above: not something to report without a switch */
++			if (cross_conn > 0 && !mbhc->cfg->swap_gnd_mic)
++				cross_conn = 0;
+ 			if (cross_conn > 0) { /* cross-connection */
+ 				pt_gnd_mic_swap_cnt++;
+ 				if (pt_gnd_mic_swap_cnt < mbhc->swap_thr)

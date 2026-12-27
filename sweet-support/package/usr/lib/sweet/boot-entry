@@ -1,0 +1,64 @@
+#!/bin/sh
+# boot-entry add|remove VERSION: keep U-Boot's menu in step with the installed kernels.
+# boot-entry good VERSION: this kernel works, so let it start by default from now on.
+# Debian's own hook skips this phone because "cache" is not typed as an EFI system partition.
+set -e
+mountpoint -q /boot/efi || [ -n "$SWEET_IMAGE_BUILD" ] || { echo "sweet: /boot/efi is not mounted, boot menu NOT updated" >&2; exit 1; }
+v=$2
+[ -n "$v" ] || { echo "use: boot-entry add|remove|good VERSION" >&2; exit 2; }
+# Paths in the boot entry are relative to the top of the boot partition
+export BOOT_MNT=/boot/efi
+# The kernels that are known to work, one per line, besides the first one
+good=/var/lib/sweet/good-kernels
+is_good() { [ "$1" = 7.3.10-sm7150+ ] || grep -qxF -e "$1" "$good" 2>/dev/null; }
+# This package can replace a kernel's device tree by putting one in /usr/lib/firmware/VERSION/device-tree,
+# which kernel-install looks in first. The kernel's own one then stays in the menu as a second entry.
+# kernel-install removes that entry together with the kernel, because its name starts the same way.
+original_entry() {
+    dt=$(cat /etc/kernel/devicetree)
+    token=$(cat /etc/kernel/entry-token)
+    main=/boot/efi/loader/entries/$token-$v.conf
+    second=/boot/efi/loader/entries/$token-$v-original.conf
+    if [ ! -f "/usr/lib/firmware/$v/device-tree/$dt" ]; then rm -f "$second"; return; fi
+    [ -f "$main" ] || return 1
+    cp "/usr/lib/linux-image-$v/$dt" "/boot/efi/$token/$v/original.dtb" || return 1
+    sed -e 's|^title .*|title      Debian (original device tree, no headphones)|' \
+        -e 's|^sort-key .*|sort-key   zz-original|' \
+        -e "s|^devicetree .*|devicetree /$token/$v/original.dtb|" "$main" > "$second.new" || return 1
+    mv "$second.new" "$second"
+}
+# The first entry in the menu starts by default, and the newest kernel comes first. So put a kernel that has not
+# been tried yet lower down, until "boot-entry good" is run for it.
+test_entry() {
+    is_good "$v" && return
+    main=/boot/efi/loader/entries/$(cat /etc/kernel/entry-token)-$v.conf
+    sed -e "s|^title .*|title      Debian (TEST kernel $v)|" -e 's|^sort-key .*|sort-key   zy-test|' "$main" > "$main.new" || { rm -f "$main.new"; return 1; }
+    grep -q '^sort-key   zy-test$' "$main.new" || { rm -f "$main.new"; return 1; }
+    mv "$main.new" "$main"
+    echo "sweet: kernel $v is in the boot menu as a test, the default stays the same"
+}
+add() {
+    [ -f "/boot/vmlinuz-$v" ] || return 0
+    if [ ! -f "/usr/lib/linux-image-$v/$(cat /etc/kernel/devicetree)" ]; then
+        echo "sweet: kernel $v has no device tree for this phone, not adding it to the boot menu" >&2; return 0
+    fi
+    [ -f "/boot/initrd.img-$v" ] || return 0
+    mkdir -p "/boot/efi/debian/$v"
+    SYSTEMD_RELAX_ESP_CHECKS=1 kernel-install add "$v" "/boot/vmlinuz-$v" "/boot/initrd.img-$v"
+    original_entry || echo "sweet: could not write the fallback boot entry for $v" >&2
+    # Without this the untried kernel would start by default, so rather leave it out of the menu
+    test_entry || { rm -f "/boot/efi/loader/entries/$(cat /etc/kernel/entry-token)-$v.conf"
+        echo "sweet: could not mark $v as a test, so it is NOT in the boot menu" >&2; }
+}
+case "$1" in
+add) add ;;
+good)
+    [ -f "/boot/vmlinuz-$v" ] || { echo "sweet: kernel $v is not installed" >&2; exit 1; }
+    if ! is_good "$v"; then mkdir -p "${good%/*}"; echo "$v" >> "$good"; sync "$good"; fi
+    add; echo "sweet: kernel $v now counts as working" ;;
+remove)
+    if [ -f "$good" ]; then { grep -vxF -e "$v" "$good" || true; } > "$good.new"; mv "$good.new" "$good"; fi
+    SYSTEMD_RELAX_ESP_CHECKS=1 kernel-install remove "$v" || true ;;
+*) echo "use: boot-entry add|remove|good VERSION" >&2; exit 2 ;;
+esac
+sync -f /boot/efi

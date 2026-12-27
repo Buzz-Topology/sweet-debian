@@ -1,0 +1,7 @@
+// People who may use sudo can switch the speed mode without typing the password. Nothing else is allowed by this.
+polkit.addRule(function(action, subject) {
+    var units = ["sweet-speed@fast.service", "sweet-speed@cool.service", "sweet-speed@standard.service"];
+    if (action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("verb") == "start" &&
+        units.indexOf(action.lookup("unit")) >= 0 && subject.isInGroup("sudo"))
+        return polkit.Result.YES;
+});

@@ -1,0 +1,16 @@
+Only for measuring: with FRAME_LOG=FILE, gamescope writes down when each picture reached the screen. Goes on top of
+wayland-touch-and-no-pointer.patch, in CWaylandPlane::Wayland_PresentationFeedback_Presented.
+--- a/src/Backends/WaylandBackend.cpp
++++ b/src/Backends/WaylandBackend.cpp
+@@ -1743,6 +1743,11 @@
+             UpdateVRRRefreshRate();
+         }
+ 
++        if ( static FILE *pLog = getenv( "FRAME_LOG" ) ? fopen( getenv( "FRAME_LOG" ), "w" ) : nullptr; pLog )
++        {
++            fprintf( pLog, "%lu %u\n", (unsigned long)ulTime, uRefreshCycle );
++            fflush( pLog );
++        }
+         GetVBlankTimer().MarkVBlank( ulTime, true );
+         wp_presentation_feedback_destroy( pFeedback );
+ 

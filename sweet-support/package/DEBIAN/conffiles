@@ -1,0 +1,14 @@
+/etc/kernel/install.conf
+/etc/kernel/devicetree
+/etc/kernel/cmdline
+/etc/kernel/entry-token
+/etc/kernel/postinst.d/zzz-sweet-boot
+/etc/initramfs-tools/conf.d/sweet.conf
+/etc/ssh/sshd_config.d/10-sweet.conf
+/etc/initramfs/post-update.d/zzz-sweet-boot
+/etc/NetworkManager/conf.d/10-sweet.conf
+/etc/systemd/logind.conf.d/10-sweet.conf
+/etc/kernel/postrm.d/zzz-sweet-boot
+/etc/modprobe.d/sweet.conf
+/etc/modprobe.d/sweet-audio.conf
+/etc/initramfs-tools/hooks/sweet

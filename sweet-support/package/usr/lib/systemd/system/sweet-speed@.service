@@ -1,0 +1,7 @@
+[Unit]
+Description=Set the speed mode to %i
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sweet/speed-set %i

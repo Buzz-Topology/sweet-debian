@@ -1,0 +1,361 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Sat, 26 Dec 2026 14:41:34 -0500
+Subject: [PATCH] power: supply: qcom_qg: learn the battery's capacity, don't
+ jump
+
+The count assumed the design capacity, so on a worn battery it read too
+high on battery, too low while charging, and jumped after a sleep, when
+the charge is estimated from the voltage again.
+
+Learn the capacity when the phone is charged from 50 % or less to full
+without a long sleep, counting from a rest reading, and go half of the
+way to what was measured. Keep it where Qualcomm's own driver keeps it,
+and use and report that one value. It can also be set through
+charge_full. Values outside 40 to 100 % of a new cell are not used.
+
+Show corrections at 1 % per minute, at most 5 % behind the estimate, and
+don't let the percentage climb on battery. Count short sleeps while
+charging in full.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/power/supply/qcom_qg.c | 220 ++++++++++++++++++++++++++++++---
+ 1 file changed, 206 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/power/supply/qcom_qg.c b/drivers/power/supply/qcom_qg.c
+index 2bef81503..e1aed25f2 100644
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -51,6 +51,24 @@
+ /* Pull the coulomb count 1/32 of the way to the OCV estimate per poll */
+ #define QG_OCV_BLEND_SHIFT		5
+ 
++/* Show corrections of the count at 1 % per minute, the first 5 % at most */
++#define QG_SHOW_MS_PER_PCT		60000
++#define QG_SHOW_MAX_LAG_PCT		5
++
++/*
++ * Learning the capacity: count from a rest reading at or below this charge
++ * until the charger reports full, in one go and at a normal temperature.
++ */
++#define QG_LEARN_MAX_START_PCT		50
++#define QG_LEARN_MAX_MS			(24 * 3600 * 1000LL)
++#define QG_LEARN_MAX_MISSED_MS		600000
++#define QG_LEARN_MAX_CURRENT_UA		500000
++#define QG_LEARN_MIN_TEMP		100 /* 1/10 °C */
++#define QG_LEARN_MAX_TEMP		450
++/* Believe a capacity between these percentages of what a new cell holds */
++#define QG_LEARN_MIN_PCT		40
++#define QG_LEARN_MAX_PCT		100
++
+ struct qcom_qg_chip {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+@@ -75,7 +93,17 @@ struct qcom_qg_chip {
+ 	int full_scale_pct;
+ 	s64 charge_full_uas;
+ 	s64 charge_uas;
++	/* What a new cell holds, the upper limit for charge_full_uas */
++	s64 charge_full_new_uas;
++	/* The charge as shown: follows charge_uas without jumping */
++	s64 shown_uas;
+ 	ktime_t last_update;
++	/* Charge counted since a rest reading, to learn the capacity from */
++	bool learning;
++	int learn_start_soc;
++	s64 learn_uas;
++	s64 learn_missed_ms;
++	ktime_t learn_start;
+ 	unsigned int last_good_ocv_raw;
+ 	/* Current ADC LSB in nA: the 5 A and 10 A QG variants differ by 2x */
+ 	u32 ibat_lsb_na;
+@@ -257,11 +285,116 @@ static int qcom_qg_take_good_ocv(struct qcom_qg_chip *chip, int *ocv_uv)
+ 	return 0;
+ }
+ 
++static bool qcom_qg_charge_full_valid(struct qcom_qg_chip *chip, s64 uas)
++{
++	return uas >= div_s64(chip->charge_full_new_uas * QG_LEARN_MIN_PCT, 100) &&
++	       uas <= div_s64(chip->charge_full_new_uas * QG_LEARN_MAX_PCT, 100);
++}
++
++/* Use a new capacity from now on, at an unchanged percentage, and keep it */
++static int qcom_qg_set_charge_full(struct qcom_qg_chip *chip, s64 uas)
++{
++	int mah = div_s64(uas, 3600 * 1000);
++	u8 buf[2] = { mah & 0xff, mah >> 8 };
++	s64 old_mas = div_s64(chip->charge_full_uas, 1000);
++	int ret;
++
++	/* In mAs, the product of two charges in uAs doesn't fit */
++	chip->charge_uas = div64_s64(div_s64(chip->charge_uas, 1000) *
++				     div_s64(uas, 1000), old_mas) * 1000;
++	chip->shown_uas = div64_s64(div_s64(chip->shown_uas, 1000) *
++				    div_s64(uas, 1000), old_mas) * 1000;
++	chip->charge_full_uas = uas;
++
++	ret = nvmem_device_write(chip->sdam, QG_SDAM_LEARNED_CAPACITY_OFFSET,
++				 sizeof(buf), buf);
++	if (ret < 0) {
++		dev_err(chip->dev, "Failed to store the capacity: %d\n", ret);
++		return ret;
++	}
++
++	return 0;
++}
++
++/* The charge is known from the voltage: a starting point to learn from */
++static void qcom_qg_learn_start(struct qcom_qg_chip *chip, int soc)
++{
++	chip->learning = soc <= QG_LEARN_MAX_START_PCT;
++	chip->learn_start_soc = soc;
++	chip->learn_uas = 0;
++	chip->learn_missed_ms = 0;
++	chip->learn_start = ktime_get_boottime();
++}
++
++static void qcom_qg_learn_finish(struct qcom_qg_chip *chip, int temp)
++{
++	s64 measured, uas;
++
++	if (!chip->learning)
++		return;
++
++	chip->learning = false;
++
++	if (ktime_ms_delta(ktime_get_boottime(), chip->learn_start) > QG_LEARN_MAX_MS ||
++	    chip->learn_missed_ms > QG_LEARN_MAX_MISSED_MS ||
++	    temp < QG_LEARN_MIN_TEMP || temp > QG_LEARN_MAX_TEMP)
++		return;
++
++	measured = div_s64(chip->learn_uas * 100, 100 - chip->learn_start_soc);
++	/* The current sensor and the OCV table have their errors, too */
++	measured = min(measured, chip->charge_full_new_uas);
++	if (!qcom_qg_charge_full_valid(chip, measured)) {
++		dev_info(chip->dev, "ignoring a measured capacity of %d mAh\n",
++			 (int)div_s64(measured, 3600 * 1000));
++		return;
++	}
++
++	/* Go half of the way, so one odd charge can't spoil it */
++	uas = div_s64(chip->charge_full_uas + measured, 2);
++	dev_info(chip->dev, "measured %d mAh from %d %% to full, capacity %d -> %d mAh\n",
++		 (int)div_s64(measured, 3600 * 1000), chip->learn_start_soc,
++		 (int)div_s64(chip->charge_full_uas, 3600 * 1000),
++		 (int)div_s64(uas, 3600 * 1000));
++	qcom_qg_set_charge_full(chip, uas);
++}
++
++/*
++ * Let the shown charge follow the count: what flowed in or out shows at
++ * once, corrections from the voltage are spread over time.
++ */
++static void qcom_qg_update_shown(struct qcom_qg_chip *chip, int status,
++				 s64 counted_uas, s64 step_ms)
++{
++	s64 pct = div_s64(chip->charge_full_uas, 100);
++	s64 before = chip->shown_uas;
++	s64 step = div_s64(pct * min_t(s64, step_ms, QG_MAX_STEP_MS),
++			   QG_SHOW_MS_PER_PCT);
++	s64 max_lag = pct * QG_SHOW_MAX_LAG_PCT;
++
++	chip->shown_uas += counted_uas;
++	chip->shown_uas += clamp_t(s64, chip->charge_uas - chip->shown_uas,
++				   -step, step);
++
++	/* Don't climb on battery, wait for the count to come down instead */
++	if (status == POWER_SUPPLY_STATUS_DISCHARGING)
++		chip->shown_uas = min(chip->shown_uas, before);
++
++	chip->shown_uas = clamp_t(s64, chip->shown_uas,
++				  chip->charge_uas - max_lag,
++				  chip->charge_uas + max_lag);
++
++	if (status == POWER_SUPPLY_STATUS_FULL)
++		chip->shown_uas = chip->charge_full_uas;
++
++	chip->shown_uas = clamp_t(s64, chip->shown_uas, 0,
++				  chip->charge_full_uas);
++}
++
+ static void qcom_qg_update_charge(struct qcom_qg_chip *chip, int status,
+ 				  int v_uv, int i_ua, int temp)
+ {
+ 	ktime_t now = ktime_get_boottime();
+-	s64 gap_ms, step_ms;
++	s64 gap_ms, step_ms, counted_uas;
+ 	int ocv_uv, soc;
+ 
+ 	/*
+@@ -270,8 +403,15 @@ static void qcom_qg_update_charge(struct qcom_qg_chip *chip, int status,
+ 	 */
+ 	gap_ms = ktime_ms_delta(now, chip->last_update);
+ 	step_ms = min_t(s64, gap_ms, QG_MAX_STEP_MS);
++	/* The charger goes on during a short sleep, so count all of that */
++	if (i_ua > 0 && gap_ms <= QG_SLEEP_GAP_MS)
++		step_ms = gap_ms;
+ 	chip->last_update = now;
+-	chip->charge_uas += div_s64((s64)i_ua * step_ms, 1000);
++	counted_uas = div_s64((s64)i_ua * step_ms, 1000);
++	chip->charge_uas += counted_uas;
++	chip->learn_uas += counted_uas;
++	if (gap_ms > QG_MAX_STEP_MS)
++		chip->learn_missed_ms += gap_ms;
+ 
+ 	if (!qcom_qg_take_good_ocv(chip, &ocv_uv)) {
+ 		soc = qcom_qg_ocv_to_soc(chip, ocv_uv, temp);
+@@ -279,6 +419,7 @@ static void qcom_qg_update_charge(struct qcom_qg_chip *chip, int status,
+ 			dev_dbg(chip->dev, "good OCV %d uV -> %d %%\n",
+ 				ocv_uv, soc);
+ 			chip->charge_uas = qcom_qg_soc_to_uas(chip, soc);
++			qcom_qg_learn_start(chip, soc);
+ 		}
+ 	} else if (gap_ms > QG_SLEEP_GAP_MS) {
+ 		/* The readings may still be from before the sleep, wait for the next poll */
+@@ -294,6 +435,11 @@ static void qcom_qg_update_charge(struct qcom_qg_chip *chip, int status,
+ 			if (soc >= 0) {
+ 				chip->charge_uas = qcom_qg_soc_to_uas(chip, soc);
+ 				chip->slept = false;
++				/* Too much current hides the voltage at rest */
++				if (abs(i_ua) < QG_LEARN_MAX_CURRENT_UA)
++					qcom_qg_learn_start(chip, soc);
++				else
++					chip->learning = false;
+ 			}
+ 		}
+ 	} else if (abs(i_ua) < QG_REST_CURRENT_UA) {
+@@ -306,11 +452,15 @@ static void qcom_qg_update_charge(struct qcom_qg_chip *chip, int status,
+ 				 chip->charge_uas) >> QG_OCV_BLEND_SHIFT;
+ 	}
+ 
+-	if (status == POWER_SUPPLY_STATUS_FULL)
++	if (status == POWER_SUPPLY_STATUS_FULL) {
++		qcom_qg_learn_finish(chip, temp);
+ 		chip->charge_uas = chip->charge_full_uas;
++	}
+ 
+ 	chip->charge_uas = clamp_t(s64, chip->charge_uas, 0,
+ 				   chip->charge_full_uas);
++
++	qcom_qg_update_shown(chip, status, counted_uas, step_ms);
+ }
+ 
+ static int qcom_qg_charge_to_soc(struct qcom_qg_chip *chip, int status,
+@@ -318,7 +468,7 @@ static int qcom_qg_charge_to_soc(struct qcom_qg_chip *chip, int status,
+ {
+ 	int soc;
+ 
+-	soc = div64_s64(chip->charge_uas * 100 + chip->charge_full_uas / 2,
++	soc = div64_s64(chip->shown_uas * 100 + chip->charge_full_uas / 2,
+ 			chip->charge_full_uas);
+ 
+ 	/* 100 % is the charger's call, not the count's */
+@@ -384,8 +534,10 @@ static void qcom_qg_init_charge(struct qcom_qg_chip *chip)
+ {
+ 	struct power_supply_battery_info *info = chip->batt_info;
+ 	int v_uv, i_ua, ocv_uv = 0, est_uv = 0, temp = 250, soc, est, full_scale_pct;
+-	s64 charge_full_uas;
++	s64 charge_full_uas, learned_uas;
+ 	unsigned int raw;
++	u8 learned[2];
++	bool rested;
+ 
+ 	if (!info->ocv_table[0] || info->charge_full_design_uah <= 0) {
+ 		dev_info(chip->dev,
+@@ -419,17 +571,29 @@ static void qcom_qg_init_charge(struct qcom_qg_chip *chip)
+ 
+ 	mutex_lock(&chip->lock);
+ 	chip->full_scale_pct = full_scale_pct;
++	chip->charge_full_new_uas = charge_full_uas;
+ 	chip->charge_full_uas = charge_full_uas;
++	if (nvmem_device_read(chip->sdam, QG_SDAM_LEARNED_CAPACITY_OFFSET,
++			      sizeof(learned), learned) >= 0) {
++		learned_uas = (learned[1] << 8 | learned[0]) * 3600LL * 1000;
++		if (qcom_qg_charge_full_valid(chip, learned_uas))
++			chip->charge_full_uas = learned_uas;
++	}
+ 	soc = ocv_uv ? qcom_qg_ocv_to_soc(chip, ocv_uv, temp) : -ENODATA;
+ 	est = est_uv ? qcom_qg_ocv_to_soc(chip, est_uv, temp) : -ENODATA;
++	rested = soc >= 0;
+ 	/* The PON OCV may be left over from an earlier start */
+ 	if (soc < 0 || (est >= 0 && abs(soc - est) > QG_PON_OCV_MAX_DIFF)) {
+ 		soc = est;
+ 		ocv_uv = est_uv;
++		rested = soc >= 0 && abs(i_ua) < QG_LEARN_MAX_CURRENT_UA;
+ 	}
+ 	if (soc < 0)
+ 		soc = 50;
+ 	chip->charge_uas = qcom_qg_soc_to_uas(chip, soc);
++	chip->shown_uas = chip->charge_uas;
++	if (rested)
++		qcom_qg_learn_start(chip, soc);
+ 	chip->last_good_ocv_raw = raw;
+ 	chip->last_update = ktime_get_boottime();
+ 	chip->coulomb_counting = true;
+@@ -519,15 +683,11 @@ static int qcom_qg_get_property(struct power_supply *psy,
+ 		val->intval = chip->batt_info->charge_full_design_uah;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
+-		val->intval = 0;
+-		ret = nvmem_device_read(chip->sdam,
+-				QG_SDAM_LEARNED_CAPACITY_OFFSET, 2, &val->intval);
+-		if (ret < 0)
+-			return ret;
+-		val->intval *= 1000; /* mAh to uAh */
+-		/* Nothing learned yet: what the charger can fill */
+-		if (!val->intval && chip->coulomb_counting)
+-			val->intval = div_s64(chip->charge_full_uas, 3600);
++		if (!chip->coulomb_counting)
++			return -ENODATA;
++		mutex_lock(&chip->lock);
++		val->intval = div_s64(chip->charge_full_uas, 3600);
++		mutex_unlock(&chip->lock);
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_NOW:
+ 		if (!chip->coulomb_counting)
+@@ -556,12 +716,44 @@ static int qcom_qg_get_property(struct power_supply *psy,
+ 	return 0;
+ }
+ 
++/* The capacity can be set, for a cell that has been measured already */
++static int qcom_qg_set_property(struct power_supply *psy,
++				enum power_supply_property psp,
++				const union power_supply_propval *val)
++{
++	struct qcom_qg_chip *chip = power_supply_get_drvdata(psy);
++	s64 uas = val->intval * 3600LL;
++	int ret;
++
++	if (psp != POWER_SUPPLY_PROP_CHARGE_FULL)
++		return -EINVAL;
++
++	mutex_lock(&chip->lock);
++	if (!chip->coulomb_counting)
++		ret = -ENODATA;
++	else if (!qcom_qg_charge_full_valid(chip, uas))
++		ret = -EINVAL;
++	else
++		ret = qcom_qg_set_charge_full(chip, uas);
++	mutex_unlock(&chip->lock);
++
++	return ret;
++}
++
++static int qcom_qg_property_is_writeable(struct power_supply *psy,
++					 enum power_supply_property psp)
++{
++	return psp == POWER_SUPPLY_PROP_CHARGE_FULL;
++}
++
+ static struct power_supply_desc batt_psy_desc = {
+ 	.name = "qcom_qg",
+ 	.type = POWER_SUPPLY_TYPE_BATTERY,
+ 	.properties = qcom_qg_props,
+ 	.num_properties = ARRAY_SIZE(qcom_qg_props),
+ 	.get_property = qcom_qg_get_property,
++	.set_property = qcom_qg_set_property,
++	.property_is_writeable = qcom_qg_property_is_writeable,
+ 	.external_power_changed = qcom_qg_external_power_changed,
+ };
+ 

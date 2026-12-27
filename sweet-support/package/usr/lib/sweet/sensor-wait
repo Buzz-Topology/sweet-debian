@@ -1,0 +1,9 @@
+#!/bin/sh
+# Waits until the motion sensors on the audio/sensor processor (ADSP) can be reached.
+# Service 400 is the Snapdragon Sensor Core.
+n=${1:-60}
+while [ "$n" -gt 0 ]; do
+    [ -e /run/sweet-adsp/ready ] && qrtr-lookup 400 2>/dev/null | grep -qE '^ +400 ' && exit 0
+    sleep 1; n=$((n-1))
+done
+echo "the sensor process did not appear"; exit 1

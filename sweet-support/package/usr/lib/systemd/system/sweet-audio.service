@@ -1,0 +1,13 @@
+[Unit]
+Description=Start the sound card once the audio processor is healthy
+Wants=sweet-adsp-root.service sweet-adsp-sensors.service
+After=sweet-adsp-root.service sweet-adsp-sensors.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/sweet/audio-start
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

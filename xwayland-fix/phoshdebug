@@ -1,0 +1,5 @@
+# Read by phosh-session at login. Starts Xwayland without explicit sync, so Steam doesn't get slow after a game.
+# Details: ~/Documents/sweet/xwayland-fix/no-syncobj.c   To undo: delete this file, then log out and back in.
+if [ -x "$HOME/Documents/sweet/xwayland-fix/Xwayland" ] && [ -r "$HOME/Documents/sweet/xwayland-fix/no-syncobj.so" ]; then
+  export WLR_XWAYLAND="$HOME/Documents/sweet/xwayland-fix/Xwayland"
+fi

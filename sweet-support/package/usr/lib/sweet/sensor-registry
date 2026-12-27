@@ -1,0 +1,20 @@
+#!/bin/sh
+# Working copy of the sensor settings for the audio/sensor processor, which must be able to write them.
+# Taken once from the phone's persist partition, mounted read-only; the original is never changed.
+set -e
+d=${1:-/var/lib/sweet-adsp}
+[ -d "$d/registry/registry" ] && exit 0
+mkdir -p "$d" /run/sweet-persist
+n=$(mktemp -d "$d/new.XXXXXX")
+if mount -t ext4 -o ro,noload PARTLABEL=persist /run/sweet-persist 2>/dev/null; then
+    if [ -d /run/sweet-persist/sensors/registry/registry ]; then
+        cp -r /run/sweet-persist/sensors/registry/. "$n/" && echo "using this phone's own calibration"
+    fi
+    umount /run/sweet-persist
+fi
+if [ ! -d "$n/registry" ]; then
+    cp -r /usr/share/qcom/sm7150/Xiaomi/sweet/sensors/registry "$n/registry"
+    echo "using the default sensor settings"
+fi
+chown -R fastrpc:fastrpc "$n"; chmod -R u+rwX "$n"; chmod 755 "$n"
+mv -T "$n" "$d/registry"

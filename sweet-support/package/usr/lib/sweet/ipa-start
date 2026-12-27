@@ -1,0 +1,15 @@
+#!/bin/sh
+# A boot that dies while IPA starts leaves the marker behind; later boots then skip IPA.
+m=/var/lib/sweet-ipa-pending
+touch $m; sync -f /var/lib
+modprobe ipa
+for _ in $(seq 100); do
+    if ls /sys/bus/platform/drivers/ipa/ 2>/dev/null | grep -q '\.ipa$'; then
+        systemd-run --quiet --on-active=120 rm -f $m
+        exit 0
+    fi
+    sleep 0.1
+done
+modprobe -r ipa; rm -f $m
+echo "IPA did not start within 10 s" >&2
+exit 1

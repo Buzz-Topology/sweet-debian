@@ -1,0 +1,6 @@
+[Unit]
+Description=Remember how far the hardware clock is behind
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sweet/clock-offset save

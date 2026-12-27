@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts Debian's Xwayland without explicit sync (see no-syncobj.c). Without the library it starts Xwayland unchanged.
+L="$(dirname "$(readlink -f "$0")")/no-syncobj.so"
+[ -r "$L" ] && export LD_PRELOAD="$L"
+exec /usr/bin/Xwayland "$@"

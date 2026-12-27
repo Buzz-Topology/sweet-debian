@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# Without sweet-sleep.service, sleep can reset the phone. So block it again when this package goes away
+# or is replaced by a version from before 1.0-13.
+case "$1" in
+    remove|deconfigure) systemctl mask sleep.target suspend.target || true;;
+    upgrade) if [ -n "$2" ] && dpkg --compare-versions "$2" lt 1.0-13; then systemctl mask sleep.target suspend.target || true; fi;;
+esac

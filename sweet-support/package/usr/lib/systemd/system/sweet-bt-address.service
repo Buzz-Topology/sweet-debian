@@ -1,0 +1,7 @@
+[Unit]
+Description=Set a stable Bluetooth address
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sweet/bt-address

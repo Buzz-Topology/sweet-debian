@@ -1,0 +1,24 @@
+#!/bin/sh
+# clock-offset set|save: the phone's hardware clock keeps running while it is off, but Linux can't set it, so it
+# starts at 1970. Remember how far it is behind, and add that at start-up, before the network is there.
+f=${SWEET_CLOCK_FILE:-/var/lib/sweet-clock/offset}
+r=${SWEET_RTC:-/sys/class/rtc/rtc0}
+# At start-up the clock's driver can appear late, and then sets the time to 1970. Wait until it has done that.
+n=0; while [ "$1" = set ] && [ "$(cat "$r/hctosys" 2>/dev/null)" != 1 ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+rtc=$(cat "$r/since_epoch" 2>/dev/null) || exit 0
+now=$(date +%s)
+case "$1" in
+save)
+    # Only trust the time after a time server has confirmed it
+    [ -e "${SWEET_SYNCED:-/run/systemd/timesync/synchronized}" ] || exit 0
+    new=$((now-rtc)); old=$(cat "$f" 2>/dev/null)
+    # Reading two clocks can differ by a second, so leave the file alone for that
+    case "$old" in ''|*[!0-9-]*) ;; *) d=$((new-old)); [ "$d" -ge -1 ] && [ "$d" -le 1 ] && exit 0 ;; esac
+    mkdir -p "${f%/*}"; echo "$new" > "$f.new" && sync "$f.new" && mv "$f.new" "$f" ;;
+set)
+    off=$(cat "$f" 2>/dev/null); case "$off" in ''|*[!0-9]*) exit 0 ;; esac
+    t=$((rtc+off))
+    # Never go back: if the hardware clock was reset, the time saved by systemd is the better one
+    if [ "$t" -gt "$now" ]; then ${SWEET_DATE:-date} -s "@$t"; fi ;;
+*) echo "use: clock-offset set|save" >&2; exit 2 ;;
+esac
