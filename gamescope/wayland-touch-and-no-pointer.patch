@@ -1,5 +1,5 @@
 diff --git a/src/Backends/WaylandBackend.cpp b/src/Backends/WaylandBackend.cpp
-index 664ed0e..270986c 100644
+index 664ed0e..e9f33e8 100644
 --- a/src/Backends/WaylandBackend.cpp
 +++ b/src/Backends/WaylandBackend.cpp
 @@ -534,6 +534,9 @@ namespace gamescope
@@ -42,7 +42,51 @@ index 664ed0e..270986c 100644
      const zwp_relative_pointer_v1_listener CWaylandInputThread::s_RelativePointerListener =
      {
          .relative_motion = WAYLAND_USERDATA_TO_THIS( CWaylandInputThread, Wayland_RelativePointer_RelativeMotion ),
-@@ -2387,6 +2406,10 @@ namespace gamescope
+@@ -986,10 +1005,7 @@ namespace gamescope
+ 
+     void CWaylandConnector::UpdateFullscreenState()
+     {
+-        if ( !m_bVisible )
+-            g_bFullscreen = false;
+-
+-        if ( m_bDesiredFullscreenState != g_bFullscreen && m_bVisible )
++        if ( m_bDesiredFullscreenState != g_bFullscreen )
+         {
+             if ( m_bDesiredFullscreenState )
+                 libdecor_frame_set_fullscreen( m_Planes[0].GetFrame(), nullptr );
+@@ -1008,9 +1024,28 @@ namespace gamescope
+ 
+         if ( !m_bVisible )
+         {
+-            uint32_t uCurrentPlane = 0;
+-            for ( int i = 0; i < 8 && uCurrentPlane < 8; i++ )
+-                m_Planes[uCurrentPlane++].Present( nullptr );
++            // Stay mapped and show black. Attaching no buffer would unmap the toplevel, and then
++            // it needs a new configure before the next buffer. Committing one without that is a
++            // protocol error ("xdg_surface has never been configured"), which ends gamescope.
++            // Happens with games that open a window before the real one. See issue #1456.
++            m_pBackend->GetBlackFb()->OnCompositorAcquire();
++
++            CWaylandPlane *pPlane = &m_Planes[0];
++            pPlane->Present(
++                WaylandPlaneState
++                {
++                    .pBuffer     = m_pBackend->GetBlackFb()->GetHostBuffer(),
++                    .flSrcWidth  = 1.0,
++                    .flSrcHeight = 1.0,
++                    .nDstWidth   = int32_t( g_nOutputWidth ),
++                    .nDstHeight  = int32_t( g_nOutputHeight ),
++                    .eColorspace = GAMESCOPE_APP_TEXTURE_COLORSPACE_PASSTHRU,
++                    .bOpaque     = true,
++                    .uFractionalScale = pPlane->GetScale(),
++                } );
++
++            for ( int i = 1; i < 8; i++ )
++                m_Planes[i].Present( nullptr );
+         }
+         else
+         {
+@@ -2387,6 +2422,10 @@ namespace gamescope
  
      void CWaylandBackend::UpdateCursor()
      {
@@ -53,7 +97,7 @@ index 664ed0e..270986c 100644
          bool bUseHostCursor = false;
  
          if ( cv_wayland_mouse_warp_without_keyboard_focus )
-@@ -2821,6 +2844,10 @@ namespace gamescope
+@@ -2821,6 +2860,10 @@ namespace gamescope
      {
          if ( bRelative == !!m_pRelativePointer.load() )
              return;
@@ -64,7 +108,7 @@ index 664ed0e..270986c 100644
          // This constructors/destructors the display's mutex, so should be safe to do across threads.
          if ( !bRelative )
          {
-@@ -2970,6 +2997,21 @@ namespace gamescope
+@@ -2970,6 +3013,21 @@ namespace gamescope
                  wl_keyboard_add_listener( m_pKeyboard, &s_KeyboardListener, this );
              }
          }
@@ -86,7 +130,7 @@ index 664ed0e..270986c 100644
      }
  
      void CWaylandInputThread::Wayland_Seat_Name( wl_seat *pSeat, const char *pName )
-@@ -2977,6 +3019,74 @@ namespace gamescope
+@@ -2977,6 +3035,74 @@ namespace gamescope
          xdg_log.infof( "Seat name: %s", pName );
      }
  
