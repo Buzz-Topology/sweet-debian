@@ -12,6 +12,9 @@ gamescope runs a game on a screen of its own and enlarges the picture. Version 3
 larger than the size given with `-w` and `-h`. Otherwise Steam raises them to the size of the output. The [Steam session](../steam-session)
 uses it.
 
+`menu-on-small-screens.patch`: gamescope recognizes Steam's menu by a width of more than 1200 pixels. With this patch, a window as wide as the
+screen counts too. Otherwise the menu doesn't get the controller on screens of 1200 pixels or less. Apply the patches in this order.
+
 `play` is a launch option for Steam: `/path/to/gamescope/play %command%`. Games then see 1200x540, enlarged to the whole screen.
 In the [Steam session](../steam-session), where gamescope already runs, it just starts the game.
 Both scripts expect the built programs in `bin/` and libluajit in `lib/`.

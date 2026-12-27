@@ -1,0 +1,33 @@
+--- a/src/steamcompmgr.cpp
++++ b/src/steamcompmgr.cpp
+@@ -3607,6 +3607,12 @@
+ 				sizeof(wmState) / sizeof(wmState[0]));
+ }
+ 
++// Steam's menu is told from its notifications by its width. On a small screen, also a window as wide as the screen is the menu.
++static bool is_large_overlay( steamcompmgr_win_t *w )
++{
++	return w->GetGeometry().nWidth > 1200 || ( g_nNestedWidth > 0 && w->GetGeometry().nWidth >= g_nNestedWidth );
++}
++
+ void xwayland_ctx_t::DetermineAndApplyFocus( const std::vector< steamcompmgr_win_t* > &vecPossibleFocusWindows )
+ {
+ 	xwayland_ctx_t *ctx = this;
+@@ -3625,7 +3631,7 @@
+ 	{
+ 		if (w->isOverlay)
+ 		{
+-			if (w->GetGeometry().nWidth > 1200 && w->opacity >= maxOpacity)
++			if (is_large_overlay( w ) && w->opacity >= maxOpacity)
+ 			{
+ 				ctx->focus.overlayWindow = w;
+ 				maxOpacity = w->opacity;
+@@ -5465,7 +5471,7 @@
+ 			{
+ 				if (w->isOverlay)
+ 				{
+-					if (w->GetGeometry().nWidth > 1200 && w->opacity >= maxOpacity)
++					if (is_large_overlay( w ) && w->opacity >= maxOpacity)
+ 					{
+ 						ctx->focus.overlayWindow = w;
+ 						maxOpacity = w->opacity;

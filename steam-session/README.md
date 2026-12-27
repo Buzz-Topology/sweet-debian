@@ -21,6 +21,9 @@ ran on. `test/focus.c` shows the difference: it stands in for Steam and a game a
 With two servers, both were raised to the full 2400x1080, four times the pixels. `keep-nested-size.patch` in [gamescope](../gamescope) keeps
 them at 1200x540 or less. `test/size.c` makes the same requests and shows the resulting sizes.
 
+gamescope takes a window for Steam's menu only if it is wider than 1200 pixels. At exactly 1200 the menu opened over a game, but the controller
+stayed with the game. `menu-on-small-screens.patch` fixes that, and `test/menu.c` checks it. Without the patch, a size like 1220x549 works.
+
 ## Brightness
 
 Steam's own slider works. It took two things:
@@ -54,8 +57,8 @@ Known fault: when the session ends, the display can stall for 4 to 14 seconds be
 
 ## Building
 
-`build-package.sh FOLDER` makes the Debian package. FOLDER needs a built gamescope 3.16.15 with `wayland-touch-and-no-pointer.patch` and
-`keep-nested-size.patch` from [gamescope](../gamescope), and LuaJIT's library. The compiled files are not in here.
+`build-package.sh FOLDER` makes the Debian package. FOLDER needs a built gamescope 3.16.15 with `wayland-touch-and-no-pointer.patch`,
+`keep-nested-size.patch` and `menu-on-small-screens.patch` from [gamescope](../gamescope), and LuaJIT's library. The compiled files are not in here.
 
 ## On another phone
 
