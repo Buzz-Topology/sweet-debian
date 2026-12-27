@@ -45,6 +45,10 @@ Things that cost time to find out, for others with this phone or this chip. All 
 - Running all chips at full speed gave about 4 % in BioShock. A cooler mode cost 14 % and saved a quarter of the power.
 - The display chip turns the picture only by 0 or 180 degrees, so gamescope can't use the screen directly in landscape. See
   [steam-session](../steam-session).
+- A game that goes black when Steam's menu opens, with garbled pixels of 160x24 in the corner, has probably minimized itself after losing
+  the focus. `--xwayland-count 2` for gamescope prevents it.
+- When a session at 60 Hz ends, the display driver reports `vblank timeout` for 4 to 14 seconds. The change back to 120 Hz is suspected, not
+  proven.
 - Games were uneven at 120 Hz and even at 60 Hz: see [gamescope](../gamescope).
 - Backbone One (USB-C, `358a:0202`): the orange button sends `BTN_MODE` only when it is held for about half a second. A quick click is not
   sent on the input devices, in the raw HID reports or on the iAP interface.

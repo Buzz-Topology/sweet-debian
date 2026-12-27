@@ -1,7 +1,7 @@
 # Steam as a session of its own
 
 Adds "Steam" to the login screen (GDM: the gear). It starts Steam's Big Picture on the whole screen, without Phosh or GNOME. Sleep, waking up,
-rotation, sound and Castle Crashers were tried on the phone.
+rotation, sound, Castle Crashers and Batman: Arkham Asylum were tried on the phone.
 
 ```
 phoc            draws on the screen in landscape, at 60 Hz
@@ -13,6 +13,12 @@ buttons         volume, sleep, way out
 
 phoc is Phosh's compositor, used here without Phosh. It is needed because this phone's display chip can't turn the picture by 90 degrees, so
 gamescope can't use the screen directly.
+
+gamescope runs two X servers, one for Steam and one for games, as on SteamOS. With a single one, opening Steam's menu took the focus from the
+game. Batman (Direct3D 9, full screen) then seems to have minimized itself: a black screen with garbled pixels in the corner, while the game
+ran on. `test/focus.c` shows the difference: it stands in for Steam and a game and reports who has the focus.
+
+Known fault: when the session ends, the display can stall for 4 to 14 seconds before the login screen works. It recovers by itself.
 
 | | |
 |---|---|

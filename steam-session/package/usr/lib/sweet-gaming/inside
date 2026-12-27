@@ -5,5 +5,7 @@ steam=${STEAM_COMMAND:-$HOME/.local/bin/steam}; [ -x "$steam" ] || steam=$(comma
 # Turns between the two landscape directions, never to portrait. Ends together with phoc.
 [ "$AUTOROTATE" = no ] || "$lib/bin/rotate" &
 read -ra args <<< "$STEAM_ARGS"
-"$lib/gamescope" --backend wayland -e -w "${SIZE%x*}" -h "${SIZE#*x}" -W 2400 -H 1080 -f -- "$steam" "${args[@]}"
+# Two X servers, one for Steam and one for games, as on SteamOS. With one, a game loses the focus when Steam's menu opens, and Direct3D 9
+# games in full screen then minimize themselves: black, with a strip of 160x24 in the corner.
+"$lib/gamescope" --backend wayland -e --xwayland-count 2 -w "${SIZE%x*}" -h "${SIZE#*x}" -W 2400 -H 1080 -f -- "$steam" "${args[@]}"
 echo "gamescope ended with code $?"
