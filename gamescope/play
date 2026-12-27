@@ -6,6 +6,8 @@
 # Don't add "-F fsr": it brought a test picture from 57 down to 22 frames per second on this phone.
 # Sound: some games ask for blocks of 3 ms, which crackle here. This asks for 60 ms in total. PULSE_LATENCY_MSEC=... in front changes it.
 export PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"
+# In the Steam session, gamescope already runs
+[ -n "$SWEET_GAMING" ] && exec "$@"
 s=${PLAY_SIZE:-1200x540}
 # If test/log-next exists, this one game is recorded: test/game.log gets the time of each picture (see test/watch.py)
 t=$(dirname "$(readlink -f "$0")")/test

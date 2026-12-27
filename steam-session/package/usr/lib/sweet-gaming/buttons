@@ -1,0 +1,81 @@
+#!/usr/bin/python3
+"""buttons PID: the phone's buttons while the Steam session runs (nothing else handles them there).
+Volume keys change the volume. A short press on power sleeps. Both volume keys held for 3 seconds end the session (PID)."""
+import fcntl, glob, os, select, signal, struct, subprocess, sys, time
+DOWN, UP, POWER = 114, 115, 116
+EVENT = struct.Struct('llHHi')
+EVIOCGRAB = 0x40044590
+HOLD, REPEAT = 3.0, 0.25
+
+def run(*cmd):
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+
+class Buttons:
+    def __init__(self, act):
+        self.act, self.held, self.next, self.both, self.quiet, self.power = act, set(), 0, None, 0, None
+
+    def woke(self, now):            # the press that wakes the phone must not send it back to sleep
+        self.quiet, self.power = now + 2.0, None
+        self.held.clear(); self.both = None
+
+    def key(self, code, value, now):
+        if code == POWER:
+            if value == 1:
+                self.power = now if now >= self.quiet else None
+            elif value == 0 and self.power is not None:
+                if now - self.power < 1.0: self.act('sleep'); self.quiet = now + 8.0   # it takes up to 5 s
+                self.power = None
+        elif code in (UP, DOWN) and value in (0, 1):
+            if value: self.held.add(code)
+            else: self.held.discard(code)
+            if len(self.held) == 2: self.both = now
+            else:
+                self.both = None
+                if value: self.act('up' if code == UP else 'down'); self.next = now + 0.5
+
+    def tick(self, now):
+        if self.both is not None:
+            if now - self.both >= HOLD: self.both = None; self.act('end')
+        elif len(self.held) == 1 and now >= self.next:
+            self.act('up' if UP in self.held else 'down'); self.next = now + REPEAT
+
+def sleeps():                       # the clocks are no use here: they keep running in this phone's light sleep
+    n = 0
+    for name in ('success', 'fail'):
+        try: n += int(open('/sys/power/suspend_stats/' + name).read())
+        except (OSError, ValueError): pass
+    return n
+
+def main():
+    pid = int(sys.argv[1])
+    def act(what):
+        if what == 'sleep': run('systemctl', 'suspend')
+        elif what == 'end':
+            print('both volume keys held: ending the session', flush=True)
+            os.kill(pid, signal.SIGTERM); time.sleep(4)
+            try: os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError: pass
+        else: run('wpctl', 'set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', '5%+' if what == 'up' else '5%-')
+    files = {}
+    for d in glob.glob('/sys/class/input/event*'):
+        name = open(d + '/device/name').read().strip()
+        if name in ('pm8941_pwrkey', 'pm8941_resin', 'gpio-keys'):
+            f = os.open('/dev/input/' + os.path.basename(d), os.O_RDONLY | os.O_NONBLOCK); files[f] = name
+            # Volume keys only for us. Power stays shared, because logind switches off on a long press.
+            if name != 'pm8941_pwrkey': fcntl.ioctl(f, EVIOCGRAB, 1)
+    print('buttons:', ', '.join(sorted(files.values())), flush=True)
+    b = Buttons(act); count, last = sleeps(), time.monotonic()
+    while os.path.exists(f'/proc/{pid}'):
+        ready = select.select(list(files), [], [], 0.1)[0]
+        now = time.monotonic()
+        n = sleeps()
+        if n != count or now - last > 1.5: count = n; b.woke(now); print('buttons: awake again', flush=True)   # or frozen for a while
+        last = now
+        for f in ready:
+            try: data = os.read(f, EVENT.size * 64)
+            except BlockingIOError: continue
+            for _s, _u, kind, code, value in EVENT.iter_unpack(data):
+                if kind == 1: b.key(code, value, now)
+        b.tick(now)
+
+if __name__ == '__main__': main()

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Steam as a session of its own. phoc (Phosh's compositor, without Phosh) draws and rotates the screen, because the display chip can't
+# rotate by 90 degrees. In it runs gamescope, and in that Steam's Big Picture. The session ends when Steam ends.
+# Settings: ~/.config/sweet-gaming.conf, see /usr/share/doc/sweet-gaming/README
+lib=$(dirname "$(readlink -f "$0")")
+SIZE=1200x540 REFRESH=60 ROTATE=90 AUTOROTATE=yes SPEED= STEAM_ARGS=-gamepadui
+[ -r "$HOME/.config/sweet-gaming.conf" ] && . "$HOME/.config/sweet-gaming.conf"
+[[ $SIZE =~ ^[0-9]+x[0-9]+$ ]] || SIZE=1200x540
+state=${XDG_STATE_HOME:-$HOME/.local/state}/sweet-gaming; mkdir -p "$state"
+[ -f "$state/log" ] && mv -f "$state/log" "$state/log.old"
+: > "$state/log"; chmod 600 "$state/log"; exec > "$state/log" 2>&1
+echo "$(date '+%F %T') start: size $SIZE, $REFRESH Hz, rotate $ROTATE (auto: $AUTOROTATE), speed ${SPEED:-unchanged}"
+if pgrep -u "$(id -u)" -x 'steam|phosh|gnome-shell' >/dev/null && [ -z "$SWEET_GAMING_TEST" ]; then
+    echo "Steam, Phosh or GNOME still runs for this user, so this session ends"; exit 1; fi
+ini=$(mktemp "$XDG_RUNTIME_DIR/sweet-gaming.XXXXXX")
+cat > "$ini" <<I
+[core]
+xwayland=false
+[output:${OUTPUT:-DSI-1}]
+mode = 1080x2400@${REFRESH}Hz
+rotate = $ROTATE
+scale = 2
+I
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=gamescope SWEET_GAMING=1 SIZE STEAM_ARGS AUTOROTATE PATH="$lib/bin:$PATH"
+unset LD_LIBRARY_PATH WLR_XWAYLAND
+# Some games ask for sound in blocks of 3 ms, which crackle here
+export PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"
+[ -n "$SPEED" ] && { before=$(sweet-speed); sweet-speed "$SPEED"; }
+phoc -C "$ini" -E "$lib/inside" & phoc=$!
+[ -n "$SWEET_GAMING_TEST" ] || { python3 -I "$lib/buttons" "$phoc" & buttons=$!; }
+wait "$phoc"; code=$?
+[ -n "$buttons" ] && kill "$buttons" 2>/dev/null; rm -f "$ini"
+# Steam needs a moment to save. What is left after 10 seconds would block the next login.
+if [ -z "$SWEET_GAMING_TEST" ]; then
+    for _ in $(seq 10); do pgrep -u "$(id -u)" -x 'steam|steamwebhelper' >/dev/null || break; sleep 1; done
+    pkill -u "$(id -u)" -x 'steam|steamwebhelper'
+fi
+[ -n "$before" ] && sweet-speed "$before"
+echo "$(date '+%F %T') end, code $code"
+exit 0

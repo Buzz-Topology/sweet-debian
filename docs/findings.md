@@ -13,11 +13,13 @@ Things that cost time to find out, for others with this phone or this chip. All 
 
 - **Crackling, no real-time priority:** if an SSH login starts the user's session before the screen login, PipeWire starts without an active
   seat. polkit then refuses it real-time priority through rtkit (`allow_any` is `no`), and nothing asks again. Seen on 3 of 12 starts, each
-  time with SSH more than a second earlier. Restarting PipeWire after the screen login should help. The group `pipewire`, for which Debian
-  has limits in `/etc/security/limits.d/25-pw-rlimits.conf`, should prevent it. Neither is confirmed yet.
+  time with SSH more than a second earlier. Being in the group `pipewire`, for which Debian has limits in
+  `/etc/security/limits.d/25-pw-rlimits.conf`, prevents it: after a restart with SSH first, the priority was there.
 
 ## Sleep
 - Only light sleep (s2idle) with the lightest idle state (WFI) is allowed. Deeper idle states during sleep reset related phones.
+- **`CLOCK_MONOTONIC` keeps running during this sleep**, so a program can't notice it by comparing with `CLOCK_BOOTTIME`. The counters in
+  `/sys/power/suspend_stats` work.
 - systemd's own watchdogs run on during light sleep and kill services at wake-up, so they are paused.
 - The `hexagonrpcd` services have to stop before sleep, or the ADSP can crash on wake-up.
 - 4 hours on battery: 57 % to 54 %. Awake with the screen off: 2.4 % per hour.
@@ -32,6 +34,8 @@ Things that cost time to find out, for others with this phone or this chip. All 
 - The motion sensor sits behind the ADSP. It needs iio-sensor-proxy 3.9 with libssc, and two patches: programs that ask too early or that
   were running before the service never got an answer.
 - GNOME turns automatic rotation off while a mouse is connected.
+- Landscape: `left-up` belongs to `wl_output` transform 90 and `right-up` to 270. In phoc.ini, `rotate = 90` is right for the position
+  that needs transform 270, and the other way round.
 
 ## Vibration
 - The motor resonates at 205 Hz. The driver played 232 Hz, which was hardly noticeable. 115 steps in the wave instead of 102 give 206 Hz.
@@ -39,4 +43,9 @@ Things that cost time to find out, for others with this phone or this chip. All 
 ## Games
 - Proton 11 for ARM64 with Valve's ARM client runs Sonic Mania, Castle Crashers and BioShock.
 - Running all chips at full speed gave about 4 % in BioShock. A cooler mode cost 14 % and saved a quarter of the power.
+- The display chip turns the picture only by 0 or 180 degrees, so gamescope can't use the screen directly in landscape. See
+  [steam-session](../steam-session).
+- Games were uneven at 120 Hz and even at 60 Hz: see [gamescope](../gamescope).
+- Backbone One (USB-C, `358a:0202`): the orange button sends `BTN_MODE` only when it is held for about half a second. A quick click is not
+  sent on the input devices, in the raw HID reports or on the iAP interface.
 - Steam slow after a game: see [xwayland-fix](../xwayland-fix).

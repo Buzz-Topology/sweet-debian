@@ -12,7 +12,7 @@ with Phosh or GNOME. Everything here runs on one phone and was tested there. It 
 | Vibration, infrared | see [ir-remote](ir-remote) for a remote control app |
 | Charging, battery percentage | the capacity is learned from a full charge |
 | Ultrawide camera | basic: 1080p with wrong colors |
-| Steam (Valve's ARM client) | see [xwayland-fix](xwayland-fix) and [gamescope](gamescope) |
+| Steam (Valve's ARM client) | as a session of its own: [steam-session](steam-session), or in Phosh: [xwayland-fix](xwayland-fix) and [gamescope](gamescope) |
 
 | Doesn't work | |
 |---|---|
@@ -28,6 +28,7 @@ with Phosh or GNOME. Everything here runs on one phone and was tested there. It 
 | [sweet-support](sweet-support) | A Debian package with start-up order, sound profile, sleep preparation, sensors, speed modes and boot menu |
 | [ir-remote](ir-remote) | A remote control app that reads Flipper Zero `.ir` files |
 | [gamescope](gamescope) | Patch for gamescope in a window on phones: touch, and no crash without a mouse |
+| [steam-session](steam-session) | Steam Big Picture as a choice on the login screen, like on a Steam Deck |
 | [xwayland-fix](xwayland-fix) | Stops Steam from getting slow after a game in Phosh |
 | [gnome-extensions](gnome-extensions) | GNOME 48: bigger app grid, and a dock that opens from the lower corners |
 | [phosh](phosh) | Screen scale 2 for Phosh, and a volume fix for the Backbone One controller |
@@ -60,4 +61,5 @@ Much of the work was done with Claude Code, running on the phone itself.
 ## Licence
 
 GPL-3.0-or-later ([LICENSE](LICENSE)), except: `kernel/` and `sweet-support/patches/aw8624-driver.patch` are GPL-2.0 like Linux, and the
-patch in `gamescope/` is under gamescope's BSD 2-clause licence.
+patches in `gamescope/` are under gamescope's BSD 2-clause licence, and `steam-session/src/wlr-output-management-unstable-v1.xml` is from
+wlr-protocols and carries its own licence.

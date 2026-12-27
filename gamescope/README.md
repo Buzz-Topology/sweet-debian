@@ -9,6 +9,7 @@ gamescope runs a game on a screen of its own and enlarges the picture. Version 3
   [issue 1456](https://github.com/ValveSoftware/gamescope/issues/1456)). It now stays open and shows black in between, as proposed there
 
 `play` is a launch option for Steam: `/path/to/gamescope/play %command%`. Games then see 1200x540, enlarged to the whole screen.
+In the [Steam session](../steam-session), where gamescope already runs, it just starts the game.
 Both scripts expect the built programs in `bin/` and libluajit in `lib/`.
 
 Measured on the Adreno 618 with a moving test picture on a hidden 60 Hz screen:
@@ -22,7 +23,8 @@ Measured on the Adreno 618 with a moving test picture on a hidden 60 Hz screen:
 Castle Crashers starts reliably with the fix and runs at about 60 pictures per second, but not evenly. On the 120 Hz screen, 29 to 63 % of
 the pictures in play were up one refresh too long or too short, while a simple moving picture had 0.6 %. Many pictures come one refresh late, so
 the likely cause is that the host compositor has only 8 ms per refresh while the graphics chip is busy with the game. This is not proven. A
-frame limit of 60 didn't help. Running the chips at full speed helped a little. `test/screen-test.sh` measures on the real screen how long each picture stays
+frame limit of 60 didn't help. Running the chips at full speed helped a little. **Setting the screen to 60 Hz solved it**: 0 to 3 % uneven
+pictures. `test/screen-test.sh` measures on the real screen how long each picture stays
 up. It needs a second program, `bin/gamescope-log`, built with `frame-log.patch` on top. A hidden (headless) screen is no use for
 this, because it has no fixed beat.
 

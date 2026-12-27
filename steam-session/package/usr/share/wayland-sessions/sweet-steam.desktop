@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Steam
+Comment=Steam Big Picture on the whole screen, without Phosh or GNOME
+Exec=/usr/lib/sweet-gaming/session
+Type=Application
+DesktopNames=gamescope

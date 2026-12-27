@@ -1,0 +1,9 @@
+Package: sweet-gaming
+Version: 1.0-3
+Architecture: arm64
+Maintainer: sweet-debian <noreply@localhost>
+Section: games
+Priority: optional
+Depends: phoc, xwayland, python3, wireplumber, libavif16, libc6, libcap2, libdecor-0-0, libdisplay-info2, libdrm2, libeis1, libgcc-s1, libinput10, libpipewire-0.3-0t64, libpixman-1-0, libsdl2-2.0-0, libseat1, libstdc++6, libsystemd0, libudev1, libwayland-client0, libwayland-server0, libx11-6, libxcomposite1, libxcursor1, libxdamage1, libxext6, libxfixes3, libxi6, libxkbcommon0, libxmu6, libxrender1, libxres1, libxtst6, libxxf86vm1
+Description: Steam Big Picture as a login session for the Redmi Note 10 Pro
+ phoc rotates the screen at 60 Hz, gamescope runs Steam and its games in it.

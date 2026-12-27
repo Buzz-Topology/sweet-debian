@@ -1,0 +1,9 @@
+#!/bin/bash
+# Runs in phoc: gamescope with Steam
+lib=$(dirname "$(readlink -f "$0")")
+steam=${STEAM_COMMAND:-$HOME/.local/bin/steam}; [ -x "$steam" ] || steam=$(command -v steam) || { echo "Steam not found"; exit 1; }
+# Turns between the two landscape directions, never to portrait. Ends together with phoc.
+[ "$AUTOROTATE" = no ] || "$lib/bin/rotate" &
+read -ra args <<< "$STEAM_ARGS"
+"$lib/gamescope" --backend wayland -e -w "${SIZE%x*}" -h "${SIZE#*x}" -W 2400 -H 1080 -f -- "$steam" "${args[@]}"
+echo "gamescope ended with code $?"

@@ -1,5 +1,8 @@
 *.so
 *.deb
+steam-session/src/rotate
+steam-session/src/output-management.*
+steam-session/test/*.txt
 __pycache__/
 gamescope/bin/
 gamescope/lib/

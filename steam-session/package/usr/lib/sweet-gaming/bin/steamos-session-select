@@ -1,0 +1,4 @@
+#!/bin/sh
+# Steam's "Switch to Desktop" calls this. It closes Steam, which leads back to the login screen.
+steam=${STEAM_COMMAND:-$HOME/.local/bin/steam}; [ -x "$steam" ] || steam=steam
+exec "$steam" -shutdown
