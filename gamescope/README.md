@@ -8,6 +8,10 @@ gamescope runs a game on a screen of its own and enlarges the picture. Version 3
 - it crashed with games that open a window before the real one (`xdg_surface has never been configured`,
   [issue 1456](https://github.com/ValveSoftware/gamescope/issues/1456)). It now stays open and shows black in between, as proposed there
 
+`keep-nested-size.patch` is for a gamescope with several X servers (`--xwayland-count 2`): with `GAMESCOPE_KEEP_NESTED_SIZE=1` no server gets
+larger than the size given with `-w` and `-h`. Otherwise Steam raises them to the size of the output. The [Steam session](../steam-session)
+uses it.
+
 `play` is a launch option for Steam: `/path/to/gamescope/play %command%`. Games then see 1200x540, enlarged to the whole screen.
 In the [Steam session](../steam-session), where gamescope already runs, it just starts the game.
 Both scripts expect the built programs in `bin/` and libluajit in `lib/`.

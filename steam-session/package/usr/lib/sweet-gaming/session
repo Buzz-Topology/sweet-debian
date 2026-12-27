@@ -3,7 +3,9 @@
 # rotate by 90 degrees. In it runs gamescope, and in that Steam's Big Picture. The session ends when Steam ends.
 # Settings: ~/.config/sweet-gaming.conf, see /usr/share/doc/sweet-gaming/README
 lib=$(dirname "$(readlink -f "$0")")
-SIZE=1200x540 REFRESH=60 ROTATE=90 AUTOROTATE=yes SPEED= STEAM_ARGS=-gamepadui
+SIZE=1200x540 REFRESH=60 ROTATE=90 AUTOROTATE=yes SPEED=
+# -steamos3: Steam shows its brightness slider only when it takes the system for SteamOS
+STEAM_ARGS="-gamepadui -steamos3"
 [ -r "$HOME/.config/sweet-gaming.conf" ] && . "$HOME/.config/sweet-gaming.conf"
 [[ $SIZE =~ ^[0-9]+x[0-9]+$ ]] || SIZE=1200x540
 state=${XDG_STATE_HOME:-$HOME/.local/state}/sweet-gaming; mkdir -p "$state"

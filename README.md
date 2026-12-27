@@ -27,7 +27,7 @@ with Phosh or GNOME. Everything here runs on one phone and was tested there. It 
 | [kernel](kernel) | Patches and settings for Linux 7.3.11, in the order in which they are applied |
 | [sweet-support](sweet-support) | A Debian package with start-up order, sound profile, sleep preparation, sensors, speed modes and boot menu |
 | [ir-remote](ir-remote) | A remote control app that reads Flipper Zero `.ir` files |
-| [gamescope](gamescope) | Patch for gamescope in a window on phones: touch, and no crash without a mouse |
+| [gamescope](gamescope) | Patches for gamescope in a window on phones: touch, no crash without a mouse, and a size limit |
 | [steam-session](steam-session) | Steam Big Picture as a choice on the login screen, like on a Steam Deck |
 | [xwayland-fix](xwayland-fix) | Stops Steam from getting slow after a game in Phosh |
 | [gnome-extensions](gnome-extensions) | GNOME 48: bigger app grid, and a dock that opens from the lower corners |

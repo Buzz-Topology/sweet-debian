@@ -1,0 +1,2 @@
+# Steam writes the brightness itself, straight into this file, so the group video may write it
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/usr/bin/chgrp video $sys$devpath/brightness", RUN+="/usr/bin/chmod g+w $sys$devpath/brightness"

@@ -46,6 +46,20 @@ def sleeps():                       # the clocks are no use here: they keep runn
         except (OSError, ValueError): pass
     return n
 
+class Backlight:                    # Steam's slider goes down to 0, where nothing could be seen any more
+    def __init__(self, folder='/sys/class/backlight'):
+        self.file, self.lowest = None, 0
+        for d in glob.glob(folder + '/*'):
+            try: self.lowest = max(1, int(open(d + '/max_brightness').read()) // 100); self.file = d + '/brightness'
+            except (OSError, ValueError): pass
+
+    def check(self):
+        if not self.file: return
+        try:
+            if int(open(self.file).read()) < self.lowest:
+                with open(self.file, 'w') as f: f.write(str(self.lowest))
+        except (OSError, ValueError): pass
+
 def main():
     pid = int(sys.argv[1])
     def act(what):
@@ -64,7 +78,7 @@ def main():
             # Volume keys only for us. Power stays shared, because logind switches off on a long press.
             if name != 'pm8941_pwrkey': fcntl.ioctl(f, EVIOCGRAB, 1)
     print('buttons:', ', '.join(sorted(files.values())), flush=True)
-    b = Buttons(act); count, last = sleeps(), time.monotonic()
+    b = Buttons(act); count, last = sleeps(), time.monotonic(); light, look = Backlight(), 0
     while os.path.exists(f'/proc/{pid}'):
         ready = select.select(list(files), [], [], 0.1)[0]
         now = time.monotonic()
@@ -77,5 +91,6 @@ def main():
             for _s, _u, kind, code, value in EVENT.iter_unpack(data):
                 if kind == 1: b.key(code, value, now)
         b.tick(now)
+        if now >= look: look = now + 0.5; light.check()
 
 if __name__ == '__main__': main()

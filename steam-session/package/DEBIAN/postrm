@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+    for f in /sys/class/backlight/*/brightness; do if [ -e "$f" ]; then chgrp root "$f" && chmod g-w "$f" || true; fi; done
+fi

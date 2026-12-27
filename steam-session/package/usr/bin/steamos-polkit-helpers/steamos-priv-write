@@ -1,0 +1,5 @@
+#!/bin/bash
+# steamos-priv-write FILE VALUE: Steam changes system settings with this in SteamOS mode. Only the screen's brightness is allowed here, and
+# without root: the group video may write that file, see 61-sweet-gaming-backlight.rules.
+if [[ $1 =~ ^/sys/class/backlight/[A-Za-z0-9._:-]+/brightness$ && $2 =~ ^[0-9]{1,9}$ && -w $1 ]]; then echo "$2" > "$1"; exit; fi
+echo "steamos-priv-write: not allowed here: $1" >&2; exit 1

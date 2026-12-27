@@ -1,5 +1,5 @@
 #!/bin/sh
 # gamescope 3.16.15 with touch and without two crashes, see the patch in the documentation folder
 lib=$(dirname "$(readlink -f "$0")")
-export LD_LIBRARY_PATH="$lib/lib" PATH="$lib/bin:$PATH" WLR_XWAYLAND=/usr/bin/Xwayland
+export LD_LIBRARY_PATH="$lib/lib" PATH="$lib/bin:$PATH" WLR_XWAYLAND=/usr/bin/Xwayland GAMESCOPE_KEEP_NESTED_SIZE=1
 exec "$lib/bin/gamescope" "$@"

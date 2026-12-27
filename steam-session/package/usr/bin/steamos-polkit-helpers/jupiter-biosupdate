@@ -1,0 +1,3 @@
+#!/bin/sh
+# Steam asks this for updates of a Steam Deck's BIOS. There is none here.
+exit 0

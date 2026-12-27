@@ -3,15 +3,19 @@ The login screen remembers the last choice.
 
 Buttons     volume keys: volume | power, short: sleep, wakes without a lock screen | power, long: switches off
 Way out     Steam's power menu, or hold both volume keys for 3 seconds (unsaved progress in a game is lost)
+Brightness  the slider in Steam's quick menu or settings. Adaptive brightness stays gray: Steam knows other light sensors only
 Log         ~/.local/state/sweet-gaming/log, and log.old from the session before
 
 Settings, all optional, in ~/.config/sweet-gaming.conf:
-SIZE=1200x540            size that Steam and games see, enlarged to 2400x1080
+SIZE=1200x540            largest size that Steam and games see, enlarged to 2400x1080
 REFRESH=60               60 or 120. At 120 games were uneven
 AUTOROTATE=yes           turns between the two landscape directions, never to portrait. no: keeps ROTATE
 ROTATE=90                direction at the start, 90 or 270
 SPEED=                   fast or cool, only while the session runs
-STEAM_ARGS=-gamepadui
+STEAM_ARGS="-gamepadui -steamos3"   with -steamos3 Steam shows its brightness slider and other settings of SteamOS. If that makes
+                         trouble: STEAM_ARGS=-gamepadui
 
 The game option "gamescope/play %command%" may stay, it notices this session.
+In SteamOS mode Steam calls the small programs in /usr/bin/steamos-polkit-helpers. They report "no update" and allow nothing but the
+screen's brightness. Update the system with apt as always.
 Remove with: sudo apt remove sweet-gaming

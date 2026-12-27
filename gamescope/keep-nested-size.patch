@@ -1,0 +1,51 @@
+diff --git a/src/steamcompmgr.cpp b/src/steamcompmgr.cpp
+index e7b2397..898b5e5 100644
+--- a/src/steamcompmgr.cpp
++++ b/src/steamcompmgr.cpp
+@@ -5774,6 +5774,7 @@ handle_property_notify(xwayland_ctx_t *ctx, XPropertyEvent *ev)
+ 				width = std::min<int>(width, currentOutputWidth);
+ 				height = std::min<int>(height, currentOutputHeight);
+ 			}
++			wlserver_limit_to_nested_size( &width, &height );
+ 
+ 			gamescope_xwayland_server_t *server = wlserver_get_xwayland_server( server_idx );
+ 			if ( server )
+diff --git a/src/wlserver.cpp b/src/wlserver.cpp
+index 4d8546e..20bcc35 100644
+--- a/src/wlserver.cpp
++++ b/src/wlserver.cpp
+@@ -3094,9 +3094,22 @@ void wlserver_x11_surface_info_finish( struct wlserver_x11_surface_info *surf )
+ 	wl_list_remove( &surf->pending_link );
+ }
+ 
++// With GAMESCOPE_KEEP_NESTED_SIZE set, Steam can't make the X servers larger than -w and -h. For slow graphics chips behind a large screen.
++void wlserver_limit_to_nested_size( int *pWidth, int *pHeight )
++{
++	static const bool s_bKeep = getenv( "GAMESCOPE_KEEP_NESTED_SIZE" ) != nullptr;
++	if ( !s_bKeep || g_nNestedWidth <= 0 || g_nNestedHeight <= 0 || *pWidth <= 0 || *pHeight <= 0 )
++		return;
++
++	double flScale = std::min( { 1.0, (double)g_nNestedWidth / *pWidth, (double)g_nNestedHeight / *pHeight } );
++	*pWidth = std::max( 1, (int)( *pWidth * flScale + 0.5 ) );
++	*pHeight = std::max( 1, (int)( *pHeight * flScale + 0.5 ) );
++}
++
+ void wlserver_set_xwayland_server_mode( size_t idx, int w, int h, int nRefreshmHz )
+ {
+ 	assert( wlserver_is_lock_held() );
++	wlserver_limit_to_nested_size( &w, &h );
+ 
+ 	gamescope_xwayland_server_t *server = wlserver_get_xwayland_server( idx );
+ 	if ( !server )
+diff --git a/src/wlserver.hpp b/src/wlserver.hpp
+index dd9d7aa..25b038e 100644
+--- a/src/wlserver.hpp
++++ b/src/wlserver.hpp
+@@ -269,6 +269,7 @@ void wlserver_x11_surface_info_init( struct wlserver_x11_surface_info *surf, gam
+ void wlserver_x11_surface_info_finish( struct wlserver_x11_surface_info *surf );
+ 
+ void wlserver_set_xwayland_server_mode( size_t idx, int w, int h, int refresh );
++void wlserver_limit_to_nested_size( int *pWidth, int *pHeight );
+ 
+ extern std::atomic<bool> g_bPendingTouchMovement;
+ 

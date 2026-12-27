@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    udevadm control --reload 2>/dev/null || true
+    # now, without a restart. Later the udev rule does it.
+    for f in /sys/class/backlight/*/brightness; do if [ -e "$f" ]; then chgrp video "$f" && chmod g+w "$f" || true; fi; done
+fi
