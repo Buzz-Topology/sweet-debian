@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Infrared Remote
-Comment=Control TVs and other devices, with Flipper Zero remotes
+Comment=Control devices by infrared or Bluetooth, with your own remotes
 Exec=@DIR@/infrared-remote %F
 Icon=io.github.sweetdebian.InfraredRemote
 Categories=Utility;GTK;
-Keywords=ir;remote;tv;flipper;infrared;
+Keywords=ir;remote;tv;flipper;infrared;bluetooth;keyboard;touchpad;
 MimeType=application/x-flipper-infrared;
 StartupNotify=true
 X-Purism-FormFactor=Workstation;Mobile;

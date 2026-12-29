@@ -1,0 +1,7 @@
+{"type": "bluetooth remote", "version": 1, "rows": [
+  {"buttons": [{"name": "Num", "send": ["Num Lock"]}, {"name": "÷", "send": ["Keypad /"]}, {"name": "×", "send": ["Keypad *"]}, {"name": "−", "send": ["Keypad minus"]}]},
+  {"buttons": [{"name": "7", "send": ["Keypad 7"]}, {"name": "8", "send": ["Keypad 8"]}, {"name": "9", "send": ["Keypad 9"]}, {"name": "+", "send": ["Keypad plus"]}]},
+  {"buttons": [{"name": "4", "send": ["Keypad 4"]}, {"name": "5", "send": ["Keypad 5"]}, {"name": "6", "send": ["Keypad 6"]}, {"name": "Backspace", "icon": "edit-clear-symbolic", "send": ["Backspace"]}]},
+  {"buttons": [{"name": "1", "send": ["Keypad 1"]}, {"name": "2", "send": ["Keypad 2"]}, {"name": "3", "send": ["Keypad 3"]}, {"name": "Tab", "send": ["Tab"]}]},
+  {"buttons": [{"name": "0", "send": ["Keypad 0"], "width": 2}, {"name": ".", "send": ["Keypad ."]}, {"name": "Enter", "send": ["Keypad Enter"], "color": "accent"}]}
+]}

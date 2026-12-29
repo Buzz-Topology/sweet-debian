@@ -1,0 +1,39 @@
+[Unit]
+Description=Bluetooth keyboard of Infrared Remote
+After=bluetooth.service
+
+[Service]
+ExecStart=/usr/lib/infrared-remote-keys/infrared-remote-keys
+Restart=on-failure
+RestartSec=5
+Group=bluetooth
+RuntimeDirectory=infrared-remote-keys
+RuntimeDirectoryMode=0750
+StateDirectory=infrared-remote-keys
+StateDirectoryMode=0700
+# PTRACE: to borrow the connection that BlueZ has with a device. NET_ADMIN: to set the speed of Bluetooth LE; the network can't be reached, see below.
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_NET_ADMIN
+NoNewPrivileges=true
+SystemCallFilter=@system-service pidfd_open pidfd_getfd
+SystemCallFilter=~ptrace process_vm_readv process_vm_writev
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+IPAddressDeny=any
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=80M
+
+[Install]
+WantedBy=bluetooth.service

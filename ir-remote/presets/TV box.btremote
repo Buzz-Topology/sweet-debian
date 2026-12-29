@@ -1,0 +1,11 @@
+{"type": "bluetooth remote", "version": 1, "rows": [
+  {"buttons": [{"name": "Power", "icon": "system-shutdown-symbolic", "send": ["Power"], "color": "red"}, {"blank": true}, {"name": "Search", "icon": "system-search-symbolic", "send": ["Search"]}]},
+  {"buttons": [{"name": "Volume down", "icon": "audio-volume-low-symbolic", "send": ["Volume down"]}, {"name": "Mute", "icon": "audio-volume-muted-symbolic", "send": ["Mute"]}, {"name": "Volume up", "icon": "audio-volume-high-symbolic", "send": ["Volume up"]}]},
+  {"buttons": [{"blank": true}, {"name": "Up", "icon": "go-up-symbolic", "send": ["Up"]}, {"blank": true}]},
+  {"buttons": [{"name": "Left", "icon": "go-previous-symbolic", "send": ["Left"]}, {"name": "OK", "send": ["Enter"], "color": "accent"}, {"name": "Right", "icon": "go-next-symbolic", "send": ["Right"]}]},
+  {"buttons": [{"blank": true}, {"name": "Down", "icon": "go-down-symbolic", "send": ["Down"]}, {"blank": true}]},
+  {"buttons": [{"name": "Back", "send": ["Go back"]}, {"name": "Home", "icon": "go-home-symbolic", "send": ["Home screen"]}, {"name": "Menu", "icon": "open-menu-symbolic", "send": ["Menu"]}]},
+  {"buttons": [{"name": "Previous track", "icon": "media-skip-backward-symbolic", "send": ["Previous track"]}, {"name": "Rewind", "icon": "media-seek-backward-symbolic", "send": ["Rewind"]}, {"name": "Play/Pause", "icon": "media-playback-start-symbolic", "send": ["Play/Pause"]}, {"name": "Fast forward", "icon": "media-seek-forward-symbolic", "send": ["Fast forward"]}, {"name": "Next track", "icon": "media-skip-forward-symbolic", "send": ["Next track"]}]},
+  {"typing": true},
+  {"buttons": [{"name": "Backspace", "icon": "edit-clear-symbolic", "send": ["Backspace"]}, {"name": "Enter", "send": ["Enter"]}]}
+]}

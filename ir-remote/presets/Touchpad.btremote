@@ -1,0 +1,8 @@
+{"type": "bluetooth remote", "version": 1, "rows": [
+  {"touchpad": 360},
+  {"buttons": [{"name": "Left click", "send": ["Left click"], "width": 2}, {"name": "Middle click", "send": ["Middle click"]}, {"name": "Right click", "send": ["Right click"], "width": 2}]},
+  {"typing": true},
+  {"buttons": [{"name": "Esc", "send": ["Escape"]}, {"name": "Tab", "send": ["Tab"]}, {"name": "Backspace", "icon": "edit-clear-symbolic", "send": ["Backspace"]}, {"name": "Enter", "send": ["Enter"]}]},
+  {"buttons": [{"name": "Left", "icon": "go-previous-symbolic", "send": ["Left"]}, {"name": "Up", "icon": "go-up-symbolic", "send": ["Up"]}, {"name": "Down", "icon": "go-down-symbolic", "send": ["Down"]}, {"name": "Right", "icon": "go-next-symbolic", "send": ["Right"]}]},
+  {"buttons": [{"name": "Volume down", "icon": "audio-volume-low-symbolic", "send": ["Volume down"]}, {"name": "Mute", "icon": "audio-volume-muted-symbolic", "send": ["Mute"]}, {"name": "Volume up", "icon": "audio-volume-high-symbolic", "send": ["Volume up"]}]}
+]}

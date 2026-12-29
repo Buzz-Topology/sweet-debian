@@ -70,7 +70,7 @@ class Transmitter:
         self.held.set()
         self.jobs.put(('press', signal, None))
 
-    def release(self):
+    def release(self, _signal=None):
         self.held.clear()
 
     def tap(self, signal):

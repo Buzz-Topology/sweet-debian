@@ -9,26 +9,41 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango     # noqa: E402
 
-from . import irfile, layout, transmit                          # noqa: E402
+from . import btfile, btui, irfile, layout, settings, transmit, trash, vibrate      # noqa: E402
+from .widgets import Key, page, pill, row_for, status                               # noqa: E402
 
 APP_ID = 'io.github.sweetdebian.InfraredRemote'
 HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 LIBRARY = os.path.join(HERE, 'library')
 REMOTES = os.path.join(GLib.get_user_data_dir(), 'infrared-remote')
+TRASH = os.path.join(GLib.get_user_data_dir(), 'Trash')
+CONFIG = os.path.join(GLib.get_user_config_dir(), 'infrared-remote', 'settings.json')
+PRESETS = os.path.join(HERE, 'presets')
+OWN_PRESETS = os.path.join(REMOTES, '.presets')
+ENDINGS = ('.ir', btfile.EXT)
 KINDS = [('tv', 'TV', 'video-display-symbolic'), ('audio', 'Stereo or soundbar', 'audio-speakers-symbolic'),
          ('projector', 'Projector', 'video-single-display-symbolic'), ('ac', 'Air conditioner', 'weather-snow-symbolic')]
-HOLD_MS = 120           # shorter touches may be the start of scrolling
 CSS = '''
-.remote button { min-height: 56px; min-width: 56px; font-weight: 600; }
-.remote button.round { border-radius: 999px; min-height: 64px; min-width: 64px; }
-.remote .rocker { border-radius: 32px; background: alpha(currentColor, .08); }
-.remote .rocker button { background: none; min-height: 64px; min-width: 76px; border-radius: 32px; }
+.remote button { font-weight: 600; }
+.remote .rocker { background: alpha(currentColor, .08); }
+.remote .rocker button { background: none; }
 .remote .rocker button:active { background: alpha(currentColor, .2); }
 .remote button.power { background: @destructive_bg_color; color: @destructive_fg_color; }
-.remote button.red { background: #c01c28; } .remote button.green { background: #26a269; }
-.remote button.yellow { background: #e5a50a; } .remote button.blue { background: #1a5fb4; }
+.remote button.red { background: #c01c28; color: white; } .remote button.green { background: #26a269; color: white; }
+.remote button.yellow { background: #e5a50a; color: black; } .remote button.blue { background: #1a5fb4; color: white; }
 .remote button:active { filter: brightness(1.25); }
+.remote button.latched { background: @accent_bg_color; color: @accent_fg_color; }
+.remote button.gap { background: none; border: 2px dashed alpha(currentColor, .25); }
+.remote .touchpad { background: alpha(currentColor, .08); border-radius: 18px; }
 '''
+
+
+def stem(path):
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def usable(name):
+    return name.lower().endswith(ENDINGS) and not name.startswith('.')
 
 
 def ir_files(folder):
@@ -43,81 +58,37 @@ def ir_files(folder):
             continue
         if e.is_dir():
             dirs.append(e.path)
-        elif e.name.lower().endswith('.ir'):
+        elif usable(e.name):
             files.append(e.path)
     return dirs, files
 
 
-def free_path(folder, name):
+def free_path(folder, name, ending='.ir'):
     base, n = irfile.file_name(name)[:-3], 1
-    path = os.path.join(folder, base + '.ir')
+    path = os.path.join(folder, base + ending)
     while os.path.exists(path):
         n += 1
-        path = os.path.join(folder, f'{base} ({n}).ir')
+        path = os.path.join(folder, f'{base} ({n}){ending}')
     return path
 
 
-class Key(Gtk.Button):
-    """A button of the remote. A short touch sends once, holding it goes on sending."""
-
-    def __init__(self, signal, sender, content='', css=()):
-        super().__init__(hexpand=False, css_classes=list(css))
-        name = layout.nice(signal.name)
-        if content.endswith('-symbolic'):
-            self.set_child(Gtk.Image(icon_name=content, pixel_size=24))
-        else:
-            self.set_child(Gtk.Label(label=content or name, ellipsize=Pango.EllipsizeMode.END, wrap=True, lines=2,
-                                     wrap_mode=Pango.WrapMode.WORD_CHAR, justify=Gtk.Justification.CENTER))
-        self.set_tooltip_text(name)
-        self.update_property([Gtk.AccessibleProperty.LABEL], [name])
-        self.signal, self.sender, self.timer, self.sent = signal, sender, 0, False
-        self.connect('state-flags-changed', self._state)
-        self.connect('clicked', self._clicked)
-        self.connect('unmap', lambda *_: self._let_go())
-
-    def _state(self, _w, before):
-        now = bool(self.get_state_flags() & Gtk.StateFlags.ACTIVE)
-        if now == bool(before & Gtk.StateFlags.ACTIVE):
-            return
-        if now:
-            self.sent = False
-            self.timer = GLib.timeout_add(HOLD_MS, self._hold)
-        else:
-            self._let_go()
-
-    def _hold(self):
-        self.timer, self.sent = 0, True
-        self.sender.press(self.signal)
-        return False
-
-    def _let_go(self):
-        if self.timer:
-            GLib.source_remove(self.timer)
-            self.timer = 0
-        self.sender.release()
-
-    def _clicked(self, _w):
-        if not self.sent:
-            self.sender.tap(self.signal)
-        self.sent = False
-
-
-def remote_body(signals, sender):
+def remote_body(signals, sender, look=settings.DEFAULTS, touched=lambda: None):
     known, rest = layout.arrange(signals)
     used = set()
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20, margin_top=16, margin_bottom=24,
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20, margin_top=16, margin_bottom=48,
                   margin_start=16, margin_end=16, css_classes=['remote'])
 
     def key(place, *css):
         if place not in known:
             return None
         used.add(place)
-        return Key(known[place], sender, layout.KNOWN[place][0] if place in layout.KNOWN else place[1:], css)
+        content = layout.text(place) if look['names'] or place not in layout.KNOWN else layout.KNOWN[place][0]
+        return Key(known[place], sender, content, css, touched)
 
     def row(places, *css, spacing=12):
-        keys = [k for p in places if (k := key(p, *css, *([p] if p in ('power', 'red', 'green', 'yellow', 'blue') else [])))]
+        keys = [k for p in places if (k := key(p, *css, *([p] if p in ('power', 'red', 'green', 'yellow', 'blue') else []), *(['color'] if p in ('red', 'green', 'yellow', 'blue') else [])))]
         if keys:
-            line = Gtk.Box(spacing=spacing, halign=Gtk.Align.CENTER)
+            line = Adw.WrapBox(child_spacing=spacing, line_spacing=spacing, align=0.5)     # too many for one line go to the next
             for k in keys:
                 line.append(k)
             box.append(line)
@@ -152,10 +123,10 @@ def remote_body(signals, sender):
     row(['red', 'green', 'yellow', 'blue'])
     rest = [s for p, s in known.items() if p not in used] + rest
     if rest:
-        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=2,
-                           max_children_per_line=5, row_spacing=6, column_spacing=6)
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=look['columns'] or 2,
+                           max_children_per_line=look['columns'] or 5, row_spacing=6, column_spacing=6)
         for s in rest:
-            flow.append(Key(s, sender))
+            flow.append(Key(s, sender, css=['extra'], touched=touched))
         child = flow.get_first_child()
         while child:
             child.set_focusable(False)          # the button inside takes the focus
@@ -165,99 +136,208 @@ def remote_body(signals, sender):
                               child=Adw.Clamp(maximum_size=560, child=box))
 
 
-def page(title, body, *buttons, tag=None):
-    view = Adw.ToolbarView(content=body)
-    bar = Adw.HeaderBar()
-    for b in buttons:
-        bar.pack_end(b)
-    view.add_top_bar(bar)
-    p = Adw.NavigationPage(title=title, child=view)
-    if tag:
-        p.set_tag(tag)
-    return p
-
-
-def status(title, text, icon, *buttons):
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER)
-    for b in buttons:
-        box.append(b)
-    return Adw.StatusPage(title=title, description=GLib.markup_escape_text(text), icon_name=icon, child=box)
-
-
-def pill(text, action, *css):
-    b = Gtk.Button(label=text, css_classes=['pill', *css])
-    b.connect('clicked', lambda *_: action())
-    return b
-
-
-def row_for(title, subtitle, icon, action):
-    r = Adw.ActionRow(title=GLib.markup_escape_text(title), subtitle=GLib.markup_escape_text(subtitle), activatable=True)
-    r.add_prefix(Gtk.Image(icon_name=icon))
-    r.add_suffix(Gtk.Image(icon_name='go-next-symbolic'))
-    r.connect('activated', lambda *_: action())
-    return r
-
-
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, sender):
         super().__init__(application=app, title='Infrared Remote', default_width=420, default_height=800)
         self.sender = sender
+        self.prefs = settings.Settings(CONFIG)
+        self.look = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.look, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self.look.load_from_string(settings.css(self.prefs))
+        self.cookie = 0
+        self.motor = vibrate.Motor()
+        self.bt = btui.Bluetooth(self, REMOTES, PRESETS, OWN_PRESETS)
         self.nav = Adw.NavigationView()
         self.toasts = Adw.ToastOverlay(child=self.nav)
         self.set_content(self.toasts)
-        for name, call in (('find', self.find_kind), ('import', self.pick_files), ('import-folder', self.pick_folder)):
+        for name, call in (('find', self.find_kind), ('import', self.pick_files), ('import-folder', self.pick_folder),
+                           ('settings', self.show_settings), ('trash', self.show_trash),
+                           ('bluetooth', self.bt.choose), ('devices', self.bt.show_devices)):
             a = Gio.SimpleAction(name=name)
             a.connect('activate', lambda _a, _p, call=call: call())
             self.add_action(a)
         self.nav.push(self.folder_page(REMOTES))
         self.nav.connect('popped', lambda *_: self.sender.stop())
+        self.nav.connect('notify::visible-page', lambda *_: (self.stay_awake(), self.bt.page_changed()))
+        self.connect('close-request', lambda *_: self.bt.close())
 
     def say(self, text):
         self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text), timeout=4))
+
+    # ---- settings
+    def change(self, key, value):
+        """Takes effect at once, also for a remote that is open."""
+        if self.prefs[key] == value:
+            return
+        self.prefs[key] = value
+        self.store()
+        if key in ('size', 'shape', 'columns'):
+            self.look.load_from_string(settings.css(self.prefs))
+        if key in ('names', 'columns'):
+            pages = self.nav.get_navigation_stack()
+            for p in (pages.get_item(i) for i in range(pages.get_n_items())):
+                if hasattr(p, 'draw'):
+                    p.draw()
+        elif key == 'awake':
+            self.stay_awake()
+
+    def store(self):
+        try:
+            self.prefs.save()
+        except OSError as e:
+            self.say(f'The settings could not be saved: {e.strerror}')
+
+    def stay_awake(self):
+        want = self.prefs['awake'] and hasattr(self.nav.get_visible_page(), 'draw')
+        if want and not self.cookie:
+            self.cookie = self.get_application().inhibit(self, Gtk.ApplicationInhibitFlags.IDLE, 'A remote is open')
+        elif not want and self.cookie:
+            self.get_application().uninhibit(self.cookie)
+            self.cookie = 0
+
+    def touched(self):
+        how = self.prefs['vibrate']
+        if how != 'off' and not self.motor.buzz(how):   # no motor of its own: ask feedbackd, which phone desktops have
+            Gio.bus_get(Gio.BusType.SESSION, None, lambda _s, r: Gio.bus_get_finish(r).call(
+                'org.sigxcpu.Feedback', '/org/sigxcpu/Feedback', 'org.sigxcpu.Feedback', 'TriggerFeedback',
+                GLib.Variant('(ssa{sv}i)', (APP_ID, 'button-pressed', {}, -1)), None, Gio.DBusCallFlags.NONE, 1000, None, None))
+
+    def show_settings(self):
+        d = Adw.PreferencesDialog(title='Settings')
+        p, buttons, other = Adw.PreferencesPage(), Adw.PreferencesGroup(title='Buttons'), Adw.PreferencesGroup(title='While you use a remote')
+        size, value = Adw.ActionRow(title='Size'), Gtk.Label(css_classes=['numeric'], width_chars=5)
+        steps = {}
+
+        def resize(by):
+            self.change('size', max(settings.SMALLEST, min(settings.LARGEST, self.prefs['size'] + by)))
+            value.set_label(f'{self.prefs["size"]} %')
+            steps[-10].set_sensitive(self.prefs['size'] > settings.SMALLEST)
+            steps[10].set_sensitive(self.prefs['size'] < settings.LARGEST)
+        for by, icon, name in ((-10, 'list-remove-symbolic', 'Smaller'), (10, 'list-add-symbolic', 'Larger')):
+            steps[by] = Gtk.Button(icon_name=icon, tooltip_text=name, valign=Gtk.Align.CENTER, css_classes=['circular'])
+            steps[by].connect('clicked', lambda _b, by=by: resize(by))
+        for w in (steps[-10], value, steps[10]):
+            size.add_suffix(w)
+        resize(0)
+        buttons.add(size)
+
+        def choice(group, title, key, values, names, then=lambda: None):
+            r = Adw.ComboRow(title=title, model=Gtk.StringList.new(names), selected=values.index(self.prefs[key]))
+            r.connect('notify::selected', lambda r, _p: (self.change(key, values[r.get_selected()]), then()))
+            group.add(r)
+
+        def switch(group, title, subtitle, key):
+            r = Adw.SwitchRow(title=title, subtitle=subtitle, active=self.prefs[key])
+            r.connect('notify::active', lambda r, _p: self.change(key, r.get_active()))
+            group.add(r)
+        choice(buttons, 'Shape', 'shape', ['round', 'square'], ['Round', 'Square'])
+        choice(buttons, 'Extra buttons in a row', 'columns', [0, 2, 3, 4, 5], ['As many as fit', '2', '3', '4', '5'])
+        switch(buttons, 'Names instead of icons', '', 'names')
+        choice(other, 'Vibrate', 'vibrate', list(settings.VIBRATE), ['Off', 'Light', 'Medium', 'Strong'], self.touched)      # lets you feel it
+        switch(other, 'Keep the screen on', 'As long as a remote is open', 'awake')
+        bluetooth = Adw.PreferencesGroup(title='Bluetooth touchpad')
+        speed, label = Adw.ActionRow(title='Pointer speed'), Gtk.Label(css_classes=['numeric'], width_chars=5)
+
+        def faster(by):
+            self.change('pointer', max(30, min(300, self.prefs['pointer'] + by)))
+            label.set_label(f'{self.prefs["pointer"]} %')
+        for x in (btui.small('list-remove-symbolic', 'Slower', lambda: faster(-10), 'circular'), label, btui.small('list-add-symbolic', 'Faster', lambda: faster(10), 'circular')):
+            speed.add_suffix(x)
+        faster(0)
+        bluetooth.add(speed)
+        p.add(buttons)
+        p.add(other)
+        p.add(bluetooth)
+        d.add(p)
+        d.present(self)
+
+    # ---- favorites
+    def inside(self, path):
+        return os.path.relpath(path, REMOTES)
+
+    def star(self, path, on):
+        self.prefs.star(self.inside(path), on)
+        self.store()
+        top = self.nav.get_navigation_stack().get_item(0)
+        if hasattr(top, 'fill'):
+            top.fill()
+
+    def star_button(self, path):
+        star = Gtk.ToggleButton(active=self.inside(path) in self.prefs['favorites'], tooltip_text='Favorite')
+
+        def show_star(*_):
+            star.set_icon_name('starred-symbolic' if star.get_active() else 'non-starred-symbolic')
+        show_star()
+        star.connect('toggled', lambda *_: (show_star(), self.star(path, star.get_active())))
+        return star
+
+    def free(self, folder, name, ending):
+        return free_path(folder, name, ending)
 
     # ---- the list of remotes
     def folder_page(self, folder):
         top = folder == REMOTES
         dirs, files = ir_files(folder)
         menu = Gio.Menu()
-        menu.append('Find a device…', 'win.find')
-        menu.append('Import .ir files…', 'win.import')
+        menu.append('Find an infrared device…', 'win.find')
+        menu.append('New Bluetooth remote…', 'win.bluetooth')
+        menu.append('Import files…', 'win.import')
         menu.append('Import a folder…', 'win.import-folder')
+        more = Gio.Menu()
+        more.append('Bluetooth devices', 'win.devices')
+        more.append('Trash', 'win.trash')
+        more.append('Settings', 'win.settings')
+        more = Gtk.MenuButton(icon_name='view-more-symbolic', menu_model=more, tooltip_text='Menu')
         add = Gtk.MenuButton(icon_name='list-add-symbolic', menu_model=menu, tooltip_text='Add a remote')
         if top and not dirs and not files:
-            body = status('No remotes yet', 'Find the codes for your device, or import .ir files from a Flipper Zero.',
+            body = status('No remotes yet', 'Find the codes for your device, import .ir files from a Flipper Zero, or use the phone as a Bluetooth keyboard and media remote.',
                           'network-wireless-symbolic', pill('Find a device', self.find_kind, 'suggested-action'),
-                          pill('Import .ir files', self.pick_files))
+                          pill('New Bluetooth remote', self.bt.choose), pill('Import .ir files', self.pick_files))
         else:
             body = self.list_body(folder, dirs, files)
-        p = page('Infrared Remote' if top else os.path.basename(folder), body, *([add] if top else []))
+        p = page('Infrared Remote' if top else os.path.basename(folder), body, *([more, add] if top else []))
         p.folder = folder
+        if hasattr(body, 'fill'):
+            p.fill = body.fill
         return p
 
     def list_body(self, folder, dirs, files):
         search = Gtk.SearchEntry(placeholder_text='Search', margin_top=12, margin_bottom=12)
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        every = []                                  # (what is searched, path), read when the first letter is typed
+
+        def remote_row(path):
+            where = os.path.relpath(os.path.dirname(path), folder)
+            return row_for(stem(path), '' if where == '.' else where, 'bluetooth-symbolic' if path.endswith(btfile.EXT) else 'video-display-symbolic', lambda: self.open_remote(path))
 
         def fill(*_):
-            words = search.get_text().lower().split()
+            words = search.get_text().lower().replace('_', ' ').split()
             show_dirs, show_files, more = dirs, files, 0
             if words:
-                show_dirs, found = [], []
-                for root, _d, names in os.walk(folder):
-                    for n in names:
-                        path = os.path.join(root, n)
-                        if n.lower().endswith('.ir') and all(w in os.path.relpath(path, folder).lower() for w in words):
-                            found.append(path)
-                show_files, more = sorted(found)[:200], max(0, len(found) - 200)
+                if not every:
+                    for root, below, names in os.walk(folder):
+                        below[:] = [d for d in below if not d.startswith('.')]
+                        every.extend((os.path.join(root, n)[len(folder):].lower().replace('_', ' '), os.path.join(root, n))
+                                     for n in names if usable(n))
+                    every.sort()
+                found = [path for text, path in every if all(w in text for w in words)]
+                found.sort(key=lambda path: self.inside(path) not in self.prefs['favorites'])     # favorites first
+                show_dirs, show_files, more = [], found[:100], max(0, len(found) - 100)
             while c := lists.get_first_child():
                 lists.remove(c)
+            stars = [p for f in self.prefs['favorites'] if os.path.exists(p := os.path.join(REMOTES, f))] if folder == REMOTES and not words else []
+            if stars:
+                box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=['boxed-list'])
+                for f in stars:
+                    box.append(remote_row(f))
+                for w in (Gtk.Label(label='Favorites', xalign=0, css_classes=['heading'], margin_bottom=8), box,
+                          Gtk.Label(label='All remotes', xalign=0, css_classes=['heading'], margin_top=24, margin_bottom=8)):
+                    lists.append(w)
             box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=['boxed-list'])
             for d in show_dirs:
                 box.append(row_for(os.path.basename(d), '', 'folder-symbolic', lambda d=d: self.nav.push(self.folder_page(d))))
             for f in show_files:
-                where = os.path.relpath(os.path.dirname(f), folder)
-                box.append(row_for(os.path.basename(f)[:-3], '' if where == '.' else where, 'video-display-symbolic',
-                                   lambda f=f: self.open_remote(f)))
+                box.append(remote_row(f))
             if box.get_first_child():
                 lists.append(box)
             text = f'{more} more. Type more letters to narrow it down.' if more else '' if show_dirs or show_files else 'Nothing found.'
@@ -271,7 +351,9 @@ class Window(Adw.ApplicationWindow):
         else:
             lists.set_margin_top(12)
         box.append(lists)
-        return Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=Adw.Clamp(maximum_size=600, child=box))
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=Adw.Clamp(maximum_size=600, child=box))
+        scroll.fill = fill
+        return scroll
 
     def refresh(self, *then):
         """Reads the folders again and goes back to the first page, or on to the given remote."""
@@ -281,13 +363,15 @@ class Window(Adw.ApplicationWindow):
 
     # ---- one remote
     def open_remote(self, path):
+        if path.endswith(btfile.EXT):
+            return self.bt.open(path)
         problems = []
         try:
             signals = irfile.load(path, problems)
         except (OSError, irfile.BadFile) as e:
             self.say(e.strerror if isinstance(e, OSError) else str(e))
             return
-        name = os.path.basename(path)[:-3]
+        name = stem(path)
         if not signals:
             self.say(f'{name} has no buttons that can be sent.')
             return
@@ -297,7 +381,11 @@ class Window(Adw.ApplicationWindow):
             a.connect('activate', lambda _a, _p, call=call: call(path))
             group.add_action(a)
             menu.append(text, f'remote.{key}')
-        p = page(name, remote_body(signals, self.sender), Gtk.MenuButton(icon_name='view-more-symbolic', menu_model=menu, tooltip_text='Menu'))
+        menu.append('Settings', 'win.settings')
+        star = self.star_button(path)
+        make = lambda: remote_body(signals, self.sender, self.prefs, self.touched)
+        p = page(name, make(), Gtk.MenuButton(icon_name='view-more-symbolic', menu_model=menu, tooltip_text='Menu'), star)
+        p.draw = lambda: p.get_child().set_content(make())
         p.insert_action_group('remote', group)
         self.nav.push(p)
         if problems:
@@ -317,30 +405,102 @@ class Window(Adw.ApplicationWindow):
         d.present(self)
 
     def rename(self, path):
-        old = os.path.basename(path)[:-3]
+        old, ending = os.path.splitext(os.path.basename(path))
 
         def done(name):
             if name != old:
-                new = free_path(os.path.dirname(path), name)
+                new = free_path(os.path.dirname(path), name, ending)
                 try:
                     os.rename(path, new)
                 except OSError as e:
                     return self.say(e.strerror)
+                self.prefs.moved(self.inside(path), self.inside(new))
+                self.store()
                 self.refresh(new)
         self.ask_name('Rename remote', old, done)
 
+    # ---- the trash
     def trash(self, path):
         try:
             Gio.File.new_for_path(path).trash(None)
         except GLib.Error as e:
             return self.say(e.message)
-        self.refresh()
-        self.say('Moved to the trash.')
+        self.refresh()                              # the star stays, for the case that the remote comes back
+        t = Adw.Toast(title='Moved to the trash.', button_label='Undo', timeout=6)
+
+        def undo(*_):
+            if back := next((i for i in trash.items(TRASH, REMOTES) if i.path == path), None):
+                self.restore(back)
+                self.refresh()
+        t.connect('button-clicked', undo)
+        self.toasts.add_toast(t)
+
+    def restore(self, item):
+        to = item.path
+        if os.path.exists(to):
+            to = free_path(os.path.dirname(to), stem(to), os.path.splitext(to)[1])
+        try:
+            trash.restore(item, to)
+        except OSError as e:
+            return self.say(f'Not restored: {e.strerror}')
+        self.say(f'{stem(to)} is back.')
+
+    def show_trash(self):
+        empty = Gtk.Button(label='Empty', tooltip_text='Delete all remotes in the trash')
+        p = page('Trash', Gtk.Box(), empty)
+
+        def forever(items, text):
+            def answer(_d, r):
+                if r == 'delete':
+                    for i in items:
+                        try:
+                            trash.delete(i)
+                        except OSError as e:
+                            self.say(f'Not deleted: {e.strerror}')
+                        if not os.path.exists(i.path):
+                            self.prefs.moved(self.inside(i.path))
+                    self.store()
+                    fill()
+            d = Adw.AlertDialog(heading='Delete for good?', body=text, default_response='cancel', close_response='cancel')
+            d.add_response('cancel', 'Cancel')
+            d.add_response('delete', 'Delete')
+            d.set_response_appearance('delete', Adw.ResponseAppearance.DESTRUCTIVE)
+            d.connect('response', answer)
+            d.present(self)
+
+        def back(item):
+            self.restore(item)
+            fill()
+            self.nav.replace([self.folder_page(REMOTES), p])
+
+        def fill():
+            items = trash.items(TRASH, REMOTES)
+            empty.set_visible(bool(items))
+            if not items:
+                p.get_child().set_content(status('The trash is empty', 'Remotes that you delete are kept here.', 'user-trash-symbolic'))
+                return
+            box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=['boxed-list'], valign=Gtk.Align.START, margin_top=12,
+                              margin_start=12, margin_end=12, margin_bottom=24)
+            for i in items:
+                name, where = stem(i.path), os.path.dirname(self.inside(i.path))
+                r = Adw.ActionRow(title=GLib.markup_escape_text(name),
+                                  subtitle=GLib.markup_escape_text('\n'.join(filter(None, (where, i.date.replace('T', ' ')[:16])))))
+                for icon, tip, call in (('edit-undo-symbolic', 'Restore', lambda _b, i=i: back(i)),
+                                        ('edit-delete-symbolic', 'Delete for good', lambda _b, i=i, name=name: forever([i], f'“{name}” can\'t be restored after this.'))):
+                    b = Gtk.Button(icon_name=icon, tooltip_text=tip, valign=Gtk.Align.CENTER, css_classes=['flat'])
+                    b.connect('clicked', call)
+                    r.add_suffix(b)
+                box.append(r)
+            p.get_child().set_content(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=Adw.Clamp(maximum_size=600, child=box)))
+        empty.connect('clicked', lambda *_: forever(items := trash.items(TRASH, REMOTES), f'{len(items)} remote{"s" if len(items) > 1 else ""} can\'t be restored after this.'))
+        fill()
+        self.nav.push(p)
 
     # ---- importing
     def pick_files(self):
-        f = Gtk.FileFilter(name='Flipper Zero infrared files')
+        f = Gtk.FileFilter(name='Remotes')
         f.add_pattern('*.ir')
+        f.add_pattern('*' + btfile.EXT)
         filters = Gio.ListStore(item_type=Gtk.FileFilter)
         filters.append(f)
 
@@ -350,7 +510,7 @@ class Window(Adw.ApplicationWindow):
             except GLib.Error:
                 return                              # cancelled
             self.import_files([f.get_path() for f in files if f.get_path()])
-        Gtk.FileDialog(title='Import .ir files', filters=filters).open_multiple(self, None, done)
+        Gtk.FileDialog(title='Import remotes', filters=filters).open_multiple(self, None, done)
 
     def pick_folder(self):
         def done(dialog, result):
@@ -360,28 +520,30 @@ class Window(Adw.ApplicationWindow):
                 return
             if folder and folder.get_path():
                 self.import_folder(folder.get_path())
-        Gtk.FileDialog(title='Import a folder with .ir files').select_folder(self, None, done)
+        Gtk.FileDialog(title='Import a folder with remotes').select_folder(self, None, done)
 
     def import_files(self, paths):
         made, failed = [], []
         os.makedirs(REMOTES, exist_ok=True)
         for p in paths:
-            name = os.path.splitext(os.path.basename(p))[0]
+            name, ending = os.path.splitext(os.path.basename(p))
             try:
-                if not irfile.load(p):
+                if ending == btfile.EXT:
+                    btfile.load(p)
+                elif not irfile.load(p):
                     raise irfile.BadFile('no usable buttons')
                 if os.path.dirname(os.path.realpath(p)) == os.path.realpath(REMOTES):
                     made.append(p)
                     continue
-                new = free_path(REMOTES, name)
+                new = free_path(REMOTES, name, btfile.EXT if ending == btfile.EXT else '.ir')
                 shutil.copyfile(p, new)
                 made.append(new)
-            except (OSError, irfile.BadFile):
+            except (OSError, irfile.BadFile, btfile.BadRemote):
                 failed.append(name)
         if made:
             self.refresh(*(made if len(made) == 1 else []))
         if failed:
-            self.say(f'Not a usable .ir file: {", ".join(failed[:3])}' + (f' and {len(failed) - 3} more' if len(failed) > 3 else ''))
+            self.say(f'Not a usable remote: {", ".join(failed[:3])}' + (f' and {len(failed) - 3} more' if len(failed) > 3 else ''))
         elif len(made) > 1:
             self.say(f'{len(made)} remotes imported.')
 
@@ -396,7 +558,7 @@ class Window(Adw.ApplicationWindow):
             for root, dirs, names in os.walk(folder):
                 dirs[:] = [d for d in dirs if not d.startswith('.')]
                 for name in names:
-                    if name.lower().endswith('.ir') and n < 50000:
+                    if usable(name) and n < 50000:
                         to = os.path.join(target, os.path.relpath(root, folder))
                         os.makedirs(to, exist_ok=True)
                         shutil.copyfile(os.path.join(root, name), os.path.join(to, name))
@@ -404,7 +566,7 @@ class Window(Adw.ApplicationWindow):
         except OSError as e:
             self.say(f'Stopped after {n} files: {e.strerror}')
         self.refresh()
-        self.say(f'{n} files imported.' if n else 'There are no .ir files in this folder.')
+        self.say(f'{n} files imported.' if n else 'There are no remotes in this folder.')
 
     # ---- finding a device
     def find_kind(self):

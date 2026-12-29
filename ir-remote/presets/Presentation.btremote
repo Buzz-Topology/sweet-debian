@@ -1,0 +1,7 @@
+{"type": "bluetooth remote", "version": 1, "rows": [
+  {"buttons": [{"name": "Next", "icon": "go-next-symbolic", "send": ["Page Down"], "color": "accent"}]},
+  {"buttons": [{"name": "Back", "icon": "go-previous-symbolic", "send": ["Page Up"]}]},
+  {"buttons": [{"name": "Start", "send": ["F5"]}, {"name": "Black", "send": ["B"]}, {"name": "End", "send": ["Escape"]}]},
+  {"touchpad": 260},
+  {"buttons": [{"name": "Left click", "send": ["Left click"]}, {"name": "Right click", "send": ["Right click"]}]}
+]}

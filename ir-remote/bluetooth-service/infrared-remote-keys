@@ -1,0 +1,511 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Keeps the Bluetooth keyboard of Infrared Remote registered, and passes the keys of the app on to the connected devices.
+
+Why this is needed: Android tells a Bluetooth keyboard only once, when it is paired, that it wants the keys, and expects that to be remembered.
+BlueZ forgets it when the program that offers the keyboard ends, or at a restart. So nothing would arrive after that. This service stays, and
+writes the keys into the connection that BlueZ already has with the device, which it borrows with pidfd_getfd. That is why it runs as root with
+the capability CAP_SYS_PTRACE. It only ever sends the keyboard's own reports, only over encrypted connections, only to devices that have paired
+and read the keyboard, and only while the app is open.
+
+It also keeps Bluetooth LE at 1 Mbit/s (CAP_NET_ADMIN): some chips ask for 2 Mbit/s by themselves, at the same moment as an Intel chip on the other
+side, and then end the connection. This has to be set before the phone becomes visible, and again each time Bluetooth is turned on.
+
+Devices keep a copy of what this phone offers, and are told when it changes. That goes wrong in several ways, so this service helps (see prepare):
+- One that is connected while the keyboard is missing, during an update of this service, may keep a copy without it. It is disconnected before.
+- Android is told at its next connection. It then forgets that it wanted the keys, until it connects once more. So it is disconnected once.
+- A Linux computer misses what it is told so early. BlueZ on this phone also gives it a checksum of the list, but that stays the same after many changes
+  (there is a limit of 1024 parts). So the computer can go on without the keyboard for good, until it is told again while it is connected.
+
+The app talks to it over /run/infrared-remote-keys/socket (group bluetooth): a packet is the number of the report and its bytes. 0 and an address of
+six bytes means that the following keys are only for this device, 0 alone that they are for all. The service answers with JSON whenever the connected
+devices change."""
+import ctypes
+import fcntl
+import json
+import os
+import socket
+import struct
+import sys
+import time
+import zlib
+from collections import deque
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import gatt     # noqa: E402
+import hid      # noqa: E402
+from gi.repository import Gio, GLib     # noqa: E402
+
+BLUEZ, ADAPTER, DEVICE, GATT = 'org.bluez', 'org.bluez.Adapter1', 'org.bluez.Device1', 'org.bluez.GattManager1'
+SOCKET, HOSTS = '/run/infrared-remote-keys/socket', '/var/lib/infrared-remote-keys/hosts'
+CHANGED = 8                 # the address at which BlueZ tells devices that its list of services has changed
+V = GLib.Variant
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def say(*text):
+    print(*text, flush=True)
+
+
+def address(raw):
+    return ':'.join(f'{b:02X}' for b in reversed(raw))
+
+
+def encrypted(adapter):
+    """Addresses of the devices that have connected to this phone by Bluetooth LE, with encryption"""
+    found = set()
+    with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as s:
+        buf = bytearray(struct.pack('=HH', int(adapter.rsplit('hci', 1)[1]), 32) + bytes(16 * 32))
+        fcntl.ioctl(s, 0x800448D4, buf)         # HCIGETCONNLIST
+        for i in range(struct.unpack_from('=H', buf, 2)[0]):
+            _handle, addr, kind, _out, _state, mode = struct.unpack_from('=H6sBBHI', buf, 4 + 16 * i)
+            if kind == 0x80 and mode & 4 and not mode & 1:      # LE, encrypted, the other side is in charge
+                found.add(address(addr))
+    return found
+
+
+def slow(s, index):
+    """Allows only 1 Mbit/s for Bluetooth LE. s is a socket to the kernel's Bluetooth management. Returns whether something was changed."""
+    def ask(op, data=b''):
+        s.send(struct.pack('<HHH', op, index, len(data)) + data)
+        for _ in range(100):
+            r = s.recv(1024)
+            if len(r) >= 9:
+                event, i, _length, to, status = struct.unpack_from('<HHHHB', r)
+                if event in (1, 2) and (i, to) == (index, op):
+                    if status:
+                        raise OSError(f'the kernel answers {status} to {op:#x}')
+                    return r[9:]
+        raise OSError('no answer')
+    now = struct.unpack_from('<III', ask(0x44))[2]
+    new = now & ~0x7800                     # without 2M and Coded, in both directions
+    if new != now and new & 0x600 == 0x600:
+        ask(0x45, struct.pack('<I', new))
+        return True
+    return False
+
+
+def calm(adapter):
+    with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as s:
+        if libc.bind(s.fileno(), struct.pack('=HHH', socket.AF_BLUETOOTH, 0xFFFF, 3), 6) < 0:       # HCI_CHANNEL_CONTROL
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+        s.settimeout(2)
+        return slow(s, int(adapter.rsplit('hci', 1)[1]))
+
+
+def received(adapter):
+    """How many packets have arrived so far, to see whether a device is still asking for something"""
+    with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as s:
+        buf = bytearray(struct.pack('=H', int(adapter.rsplit('hci', 1)[1])) + bytes(198))
+        fcntl.ioctl(s, 0x800448D3, buf)         # HCIGETDEVINFO
+        return struct.unpack_from('=I', buf, 72)[0]
+
+
+def channels(pid):
+    """[(address, file descriptor)] of the attribute channels (L2CAP channel 4) that BlueZ has open. They have to be closed by the caller."""
+    found, process = [], os.pidfd_open(pid)
+    try:
+        for n in os.listdir(f'/proc/{pid}/fd'):
+            try:
+                if not os.readlink(f'/proc/{pid}/fd/{n}').startswith('socket:'):
+                    continue
+            except OSError:
+                continue
+            fd = libc.syscall(ctypes.c_long(438), process, int(n), 0)       # pidfd_getfd
+            if fd < 0:
+                raise OSError(ctypes.get_errno(), 'pidfd_getfd: ' + os.strerror(ctypes.get_errno()))
+            name, size = ctypes.create_string_buffer(128), ctypes.c_uint(128)
+            if libc.getpeername(fd, name, ctypes.byref(size)) == 0 and size.value >= 13:
+                family, _psm, addr, channel = struct.unpack_from('<HH6sH', name.raw)
+                if family == socket.AF_BLUETOOTH and channel == 4:
+                    found.append((address(addr), fd))
+                    continue
+            os.close(fd)
+    finally:
+        os.close(process)
+    return found
+
+
+class Link:
+    """The connection to one device"""
+
+    def __init__(self, fd, gone):
+        self.fd, self.gone, self.queue, self.waiting = fd, gone, deque(), 0
+        self.ready = False                  # whether the device takes the keys, as far as this can be known
+        self.watch = GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IO_HUP | GLib.IO_ERR, self._lost)
+
+    def _lost(self, *_):
+        self.watch = 0
+        self.gone()
+        return False
+
+    def send(self, data):
+        if len(self.queue) < 200:
+            self.queue.append(data)
+        if not self.waiting and self._write():
+            self.waiting = GLib.timeout_add(8, self._again)
+
+    def _again(self):
+        if self._write():
+            return True
+        self.waiting = 0
+        return False
+
+    def _write(self):
+        """Whether something is left. The channel belongs to BlueZ, so its settings stay as they are."""
+        while self.queue:
+            try:
+                socket_send(self.fd, self.queue[0])
+            except BlockingIOError:
+                return True
+            except OSError as e:
+                say('sending failed:', e.strerror)
+                self.queue.clear()
+                GLib.idle_add(lambda: (self.gone(), False)[1])
+                break
+            self.queue.popleft()
+        return False
+
+    def close(self):
+        for source in (self.watch, self.waiting):
+            if source:
+                GLib.source_remove(source)
+        self.watch = self.waiting = 0
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+
+def socket_send(fd, data):
+    if libc.send(fd, data, ctypes.c_size_t(len(data)), socket.MSG_DONTWAIT | socket.MSG_NOSIGNAL) < 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
+
+class Service:
+    def __init__(self):
+        self.objects, self.adapter, self.pid = {}, None, 0
+        self.hosts, self.links, self.apps, self.last = set(), {}, {}, {}
+        self.told, self.timer, self.trouble = None, 0, ''
+        self.calm = False                   # whether the speed has been set since Bluetooth was turned on
+        self.offered, self.turn = False, 0  # whether BlueZ has the keyboard; the number of the attempt to offer it
+        self.fine, self.read = set(), set()     # devices that take the keys since it is offered; that have read the keyboard in this connection
+        self.only = {}                      # app: address of the only device that gets its keys
+        self.tries = {}                     # address: how often prepare() was needed since it is offered
+        try:
+            with open(HOSTS) as f:
+                self.hosts = set(f.read().split())
+        except OSError:
+            pass
+        self.tree = gatt.Tree(self.used, lambda part: say(part.path.rsplit('/', 1)[1], 'is listened to' if part.on else 'is not listened to'))
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        self.changed_list = struct.pack('<BHHH', 0x1B, CHANGED, min(gatt.FIRST.values()), self.tree.next - 1)
+        self.tree.export(self.bus)
+        for iface, name, call in ((gatt.PROPS, 'PropertiesChanged', self.changed), (gatt.OM, 'InterfacesAdded', self.added), (gatt.OM, 'InterfacesRemoved', self.removed)):
+            self.bus.signal_subscribe(BLUEZ, iface, name, None, None, Gio.DBusSignalFlags.NONE, call)
+        Gio.bus_watch_name_on_connection(self.bus, BLUEZ, Gio.BusNameWatcherFlags.NONE, self.bluez_there, self.bluez_gone)
+        try:
+            os.unlink(SOCKET)
+        except FileNotFoundError:
+            pass
+        self.door = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET | socket.SOCK_NONBLOCK)
+        old = os.umask(0o117)
+        self.door.bind(SOCKET)
+        os.umask(old)
+        self.door.listen(4)
+        GLib.io_add_watch(self.door.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN, self.app_comes)
+
+    # ---- BlueZ
+    def call(self, path, iface, method, args, then=lambda r: None, name=BLUEZ, needed=False, failed=lambda: None):
+        def done(bus, result):
+            try:
+                r = bus.call_finish(result)
+            except GLib.Error as e:
+                say(f'{method}: {e.message}')
+                if needed and self.pid:         # systemd starts it again
+                    os._exit(1)
+                failed()
+                return
+            then(r)
+        self.bus.call(name, path, iface, method, args, None, Gio.DBusCallFlags.NONE, 20000, None, done)
+
+    def bluez_there(self, *_):
+        def objects(r):
+            self.objects = {p: dict(i) for p, i in r.unpack()[0].items()}
+            self.register()
+            self.quieten()
+            self.update()
+        self.call('/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', V('(s)', (BLUEZ,)),
+                  lambda r: setattr(self, 'pid', r.unpack()[0]), 'org.freedesktop.DBus')
+        self.call('/', gatt.OM, 'GetManagedObjects', None, objects)
+
+    def bluez_gone(self, *_):
+        self.objects, self.adapter, self.pid, self.calm = {}, None, 0, False
+        self.withdrawn()
+        self.tree.reset()
+        self.update()
+
+    def register(self):
+        if not self.adapter:
+            self.adapter = next((p for p, o in sorted(self.objects.items()) if GATT in o and ADAPTER in o), None)
+            if self.adapter:
+                self.clear()
+
+    def withdrawn(self):
+        self.offered, self.turn = False, self.turn + 1
+        self.fine.clear()
+        self.read.clear()
+        self.tries.clear()
+
+    def clear(self):
+        """Disconnects the known devices, then offers the keyboard. They connect again by themselves while the app is open."""
+        self.withdrawn()
+        turn, there = self.turn, {p for p, o in self.objects.items() if (d := o.get(DEVICE)) and d.get('Connected') and d.get('Address') in self.hosts}
+
+        def ready(_r):
+            say('The keyboard is ready.')
+            if turn == self.turn:
+                self.offered = True
+                self.tell()
+
+        def offer():
+            if turn == self.turn and not started:
+                started.append(True)
+                self.call(self.adapter, GATT, 'RegisterApplication', V('(oa{sv})', (gatt.BASE, {})), ready, needed=True)
+            return False
+
+        def left(path):
+            there.discard(path)
+            if not there:
+                offer()
+        started = []
+        if not there:
+            offer()
+            return
+        say('A device was connected without the keyboard. It has to connect again.')
+        GLib.timeout_add(6000, offer)               # in case one does not leave
+        for p in list(there):
+            self.call(p, DEVICE, 'Disconnect', None, lambda _r, p=p: left(p), failed=lambda p=p: left(p))
+
+    def quieten(self):
+        """Has to happen before the app makes the phone visible, so the app waits for it. If it fails, everything goes on without it."""
+        on = bool(self.adapter and self.objects.get(self.adapter, {}).get(ADAPTER, {}).get('Powered'))
+        if on and not self.calm:
+            try:
+                if calm(self.adapter):
+                    say('Bluetooth LE is set to 1 Mbit/s.')
+            except OSError as e:
+                say('The speed could not be set:', e)
+        self.calm = on
+
+    def changed(self, _b, _s, path, _i, _n, args):
+        iface, new, _gone = args.unpack()
+        if iface == ADAPTER and path == self.adapter and path in self.objects:
+            self.objects[path].setdefault(ADAPTER, {}).update(new)
+            if 'Powered' in new:
+                self.quieten()
+                self.tell()
+        if iface == DEVICE and path in self.objects:
+            d = self.objects[path].setdefault(DEVICE, {})
+            if new.get('Address') and d.get('Address') in self.hosts:       # its real address, known after pairing
+                if d['Address'] in self.read:
+                    self.read.add(new['Address'])
+                self.remember(self.hosts - {d['Address']} | {new['Address']})
+            d.update(new)
+            if new.get('Connected') is False:
+                self.read.discard(d.get('Address'))
+            if 'Connected' in new or 'Address' in new:
+                self.update()
+
+    def added(self, _b, _s, _p, _i, _n, args):
+        path, new = args.unpack()
+        self.objects.setdefault(path, {}).update(new)
+        self.register()
+        if ADAPTER in new:
+            self.quieten()
+            self.tell()
+
+    def removed(self, _b, _s, _p, _i, _n, args):
+        path, names = args.unpack()
+        if DEVICE in names and (d := self.objects.pop(path, {}).get(DEVICE)):
+            self.fine.discard(d.get('Address'))
+            self.read.discard(d.get('Address'))
+            self.tries.pop(d.get('Address'), None)
+            if d.get('Address') in self.hosts:
+                self.remember(self.hosts - {d['Address']})
+        if path == self.adapter and ADAPTER in names:
+            self.adapter, self.calm = None, False
+            self.withdrawn()
+            self.objects.pop(path, None)
+            self.tree.reset()
+        self.update()
+
+    def used(self, path):
+        a = self.objects.get(path, {}).get(DEVICE, {}).get('Address')
+        if a:
+            self.read.add(a)
+        if a and a not in self.hosts:
+            say('A device has read the keyboard.')
+            self.remember(self.hosts | {a})
+            self.update()
+
+    def remember(self, hosts):
+        self.hosts = hosts
+        try:
+            with open(HOSTS + '.new', 'w') as f:
+                f.write('\n'.join(sorted(hosts)) + '\n')
+            os.replace(HOSTS + '.new', HOSTS)
+        except OSError as e:
+            say('The devices could not be saved:', e.strerror)
+
+    # ---- the connected devices
+    def update(self):
+        """Holds the channels of the connected devices, but only while the app is open"""
+        want = {d.get('Address') for o in self.objects.values() if (d := o.get(DEVICE)) and d.get('Connected')} & self.hosts if self.apps and self.pid else set()
+        for a in set(self.links) - want:
+            self.drop(a)
+        missing = want - set(self.links)
+        if missing:
+            try:
+                self.connect(missing)
+                self.trouble = ''
+            except OSError as e:
+                if str(e) != self.trouble:
+                    self.trouble = str(e)
+                    say('The connection can\'t be used:', e)
+        if missing - set(self.links) and not self.timer:
+            self.timer = GLib.timeout_add(500, self.retry)
+        self.tell()
+
+    def retry(self):
+        self.timer = 0
+        self.update()
+        return False
+
+    def connect(self, missing):
+        there = encrypted(self.adapter)
+        if not there:
+            return
+        known = {o[DEVICE].get('Address') for o in self.objects.values() if DEVICE in o}
+        strange = there - known             # just paired, and still has the changing address of before
+        names = {a: a for a in missing & there}
+        if len(strange) == 1 and len(missing) == 1 and not names:
+            names = {next(iter(strange)): next(iter(missing))}
+        if not names:
+            return
+        for peer, fd in channels(self.pid):
+            a = names.get(peer)
+            if a and a not in self.links:
+                link = self.links[a] = Link(fd, lambda a=a: (self.drop(a), self.update()))
+                link.ready = a in self.fine or self.tries.get(a, 0) >= 3        # one that leaves each time is taken as it is
+                say('A device is connected.')
+                if not link.ready:
+                    self.tries[a] = self.tries.get(a, 0) + 1
+                    self.prepare(a, link)
+            else:
+                os.close(fd)
+
+    def prepare(self, a, link):
+        """The first connection of a device since the keyboard is offered. Gets it to the point where it takes the keys, once it has nothing to ask any more:
+        one that has read the keyboard is ready. Others are told that the list has changed. A computer then reads the keyboard. Android never does that,
+        but wants the keys again after it has connected once more."""
+        start = last = time.monotonic()
+        seen, told = -1, False
+
+        def look():
+            nonlocal start, last, seen, told
+            if self.links.get(a) is not link or not self.adapter:
+                return False
+            now = time.monotonic()
+            try:
+                count = received(self.adapter)
+            except OSError:
+                count = seen
+            if count != seen:
+                seen, last = count, now
+            if now - start < 1.5 or now - last < .75 and now - start < 8:
+                return True
+            if a not in self.read and not told:
+                told, start = True, now
+                link.send(self.changed_list)
+                return True
+            self.fine.add(a)
+            path = next((p for p, o in self.objects.items() if o.get(DEVICE, {}).get('Address') == a), None)
+            if a in self.read or not path:
+                say('It has read the keyboard.')
+                stay()
+            else:
+                say('It has to connect once more.')
+                self.call(path, DEVICE, 'Disconnect', None, failed=stay)
+            return False
+
+        def stay():
+            link.ready = True
+            self.tell()
+        GLib.timeout_add(250, look)
+
+    def drop(self, a):
+        if link := self.links.pop(a, None):
+            link.close()
+            say('A device is no longer connected.' if self.apps else 'The app is closed.')
+
+    def send(self, report, data, only=None):
+        part = self.tree.reports[report]
+        part.value = self.last[report] = data
+        for link in [link for a, link in self.links.items() if only in (None, a)]:
+            link.send(struct.pack('<BH', 0x1B, part.handle) + data)         # a "handle value notification"
+
+    def let_go(self, only):
+        """Nothing must stay pressed"""
+        for report, data in list(self.last.items()):
+            if any(data):
+                self.send(report, bytes(len(data)), only)
+
+    # ---- the app
+    def app_comes(self, *_):
+        try:
+            app, _ = self.door.accept()
+        except OSError:
+            return True
+        app.setblocking(False)
+        self.apps[app] = GLib.io_add_watch(app.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.app_says, app)
+        self.told = None
+        self.update()
+        return True
+
+    def app_says(self, _fd, _what, app):
+        while True:
+            try:
+                d = app.recv(64)
+            except BlockingIOError:
+                return True
+            except OSError:
+                d = b''
+            if not d:
+                break
+            if d[0] in hid.LENGTHS and len(d) == 1 + hid.LENGTHS[d[0]]:
+                self.send(d[0], d[1:], self.only.get(app))
+            elif d[0] == 0 and len(d) in (1, 7):
+                self.let_go(self.only.pop(app, None))
+                if len(d) == 7:
+                    self.only[app] = d[1:].hex(':').upper()
+        del self.apps[app]
+        self.let_go(self.only.pop(app, None))
+        app.close()
+        self.update()
+        return False
+
+    def tell(self):
+        state = json.dumps({'hosts': sorted(self.hosts), 'links': sorted(a for a, link in self.links.items() if link.ready), 'map': zlib.crc32(hid.REPORT_MAP), 'choose': True,
+                            'calm': self.calm and self.offered}).encode()      # whether the phone may become visible
+        if state != self.told:
+            self.told = state
+            for app in list(self.apps):
+                try:
+                    app.send(state)
+                except OSError:
+                    pass
+
+
+if __name__ == '__main__':
+    service = Service()
+    GLib.MainLoop().run()

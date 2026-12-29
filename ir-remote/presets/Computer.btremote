@@ -1,0 +1,11 @@
+{"type": "bluetooth remote", "version": 1, "rows": [
+  {"buttons": [{"name": "Copy", "send": ["Ctrl+C"]}, {"name": "Cut", "send": ["Ctrl+X"]}, {"name": "Paste", "send": ["Ctrl+V"]}]},
+  {"buttons": [{"name": "Undo", "send": ["Ctrl+Z"]}, {"name": "Redo", "send": ["Ctrl+Shift+Z"]}, {"name": "Select all", "send": ["Ctrl+A"]}]},
+  {"buttons": [{"name": "Save", "send": ["Ctrl+S"]}, {"name": "Find", "send": ["Ctrl+F"]}, {"name": "Print", "send": ["Ctrl+P"]}]},
+  {"buttons": [{"name": "Next window", "send": ["Alt+Tab"]}, {"name": "Close window", "send": ["Alt+F4"]}, {"name": "Desktop", "send": ["Super+D"]}]},
+  {"buttons": [{"name": "New tab", "send": ["Ctrl+T"]}, {"name": "Close tab", "send": ["Ctrl+W"]}, {"name": "Reload", "send": ["F5"]}]},
+  {"buttons": [{"name": "Screenshot", "send": ["Print Screen"]}, {"name": "Task manager", "send": ["Ctrl+Shift+Escape"]}, {"name": "Lock", "icon": "system-lock-screen-symbolic", "send": ["Super+L"]}]},
+  {"buttons": [{"name": "Volume down", "icon": "audio-volume-low-symbolic", "send": ["Volume down"]}, {"name": "Mute", "icon": "audio-volume-muted-symbolic", "send": ["Mute"]}, {"name": "Volume up", "icon": "audio-volume-high-symbolic", "send": ["Volume up"]}]},
+  {"buttons": [{"name": "Previous track", "icon": "media-skip-backward-symbolic", "send": ["Previous track"]}, {"name": "Play/Pause", "icon": "media-playback-start-symbolic", "send": ["Play/Pause"]}, {"name": "Next track", "icon": "media-skip-forward-symbolic", "send": ["Next track"]}]},
+  {"typing": true}
+]}

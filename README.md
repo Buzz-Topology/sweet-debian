@@ -9,7 +9,7 @@ with Phosh or GNOME. Everything here runs on one phone and was tested there. It 
 | Speakers, built-in microphone, headphones | a headset's own microphone is untested |
 | Sleep | light sleep, under 1 % of battery per hour |
 | Rotation, automatic brightness | |
-| Vibration, infrared | see [ir-remote](ir-remote) for a remote control app |
+| Vibration, infrared | see [ir-remote](ir-remote) for a remote control app, also over Bluetooth |
 | Charging, battery percentage | the capacity is learned from a full charge |
 | Ultrawide camera | basic: 1080p with wrong colors |
 | Steam (Valve's ARM client) | as a session of its own: [steam-session](steam-session), or in Phosh: [xwayland-fix](xwayland-fix) and [gamescope](gamescope) |
@@ -26,7 +26,7 @@ with Phosh or GNOME. Everything here runs on one phone and was tested there. It 
 |---|---|
 | [kernel](kernel) | Patches and settings for Linux 7.3.11, in the order in which they are applied |
 | [sweet-support](sweet-support) | A Debian package with start-up order, sound profile, sleep preparation, sensors, speed modes and boot menu |
-| [ir-remote](ir-remote) | A remote control app that reads Flipper Zero `.ir` files |
+| [ir-remote](ir-remote) | A remote control app: infrared with Flipper Zero `.ir` files, and Bluetooth keyboard, media keys and touchpad for TV boxes and computers |
 | [gamescope](gamescope) | Patches for gamescope in a window on phones: touch, no crash without a mouse, and a size limit |
 | [steam-session](steam-session) | Steam Big Picture as a choice on the login screen, like on a Steam Deck |
 | [xwayland-fix](xwayland-fix) | Stops Steam from getting slow after a game in Phosh |

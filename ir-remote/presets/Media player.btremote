@@ -1,0 +1,6 @@
+{"type": "bluetooth remote", "version": 1, "rows": [
+  {"buttons": [{"name": "Previous track", "icon": "media-skip-backward-symbolic", "send": ["Previous track"]}, {"name": "Play/Pause", "icon": "media-playback-start-symbolic", "send": ["Play/Pause"], "color": "accent", "width": 2}, {"name": "Next track", "icon": "media-skip-forward-symbolic", "send": ["Next track"]}]},
+  {"buttons": [{"name": "Rewind", "icon": "media-seek-backward-symbolic", "send": ["Rewind"]}, {"name": "Stop", "icon": "media-playback-stop-symbolic", "send": ["Stop"]}, {"name": "Fast forward", "icon": "media-seek-forward-symbolic", "send": ["Fast forward"]}]},
+  {"buttons": [{"name": "Volume down", "icon": "audio-volume-low-symbolic", "send": ["Volume down"]}, {"name": "Mute", "icon": "audio-volume-muted-symbolic", "send": ["Mute"]}, {"name": "Volume up", "icon": "audio-volume-high-symbolic", "send": ["Volume up"]}]},
+  {"buttons": [{"name": "Full screen", "send": ["F"]}, {"name": "Subtitles", "send": ["C"]}, {"name": "Space", "send": ["Space"]}]}
+]}
