@@ -236,15 +236,20 @@ class Window(Adw.ApplicationWindow):
         choice(other, 'Vibrate', 'vibrate', list(settings.VIBRATE), ['Off', 'Light', 'Medium', 'Strong'], self.touched)      # lets you feel it
         switch(other, 'Keep the screen on', 'As long as a remote is open', 'awake')
         bluetooth = Adw.PreferencesGroup(title='Bluetooth touchpad')
-        speed, label = Adw.ActionRow(title='Pointer speed'), Gtk.Label(css_classes=['numeric'], width_chars=5)
 
-        def faster(by):
-            self.change('pointer', max(30, min(300, self.prefs['pointer'] + by)))
-            label.set_label(f'{self.prefs["pointer"]} %')
-        for x in (btui.small('list-remove-symbolic', 'Slower', lambda: faster(-10), 'circular'), label, btui.small('list-add-symbolic', 'Faster', lambda: faster(10), 'circular')):
-            speed.add_suffix(x)
-        faster(0)
-        bluetooth.add(speed)
+        def speed(title, key):
+            row, label = Adw.ActionRow(title=title), Gtk.Label(css_classes=['numeric'], width_chars=5)
+
+            def faster(by):
+                self.change(key, max(30, min(300, self.prefs[key] + by)))
+                label.set_label(f'{self.prefs[key]} %')
+            for x in (btui.small('list-remove-symbolic', 'Slower', lambda: faster(-10), 'circular'), label, btui.small('list-add-symbolic', 'Faster', lambda: faster(10), 'circular')):
+                row.add_suffix(x)
+            faster(0)
+            bluetooth.add(row)
+        speed('Pointer speed', 'pointer')
+        speed('Scroll speed', 'scroll')
+        switch(bluetooth, 'Natural scrolling', 'The page follows the fingers', 'natural')
         p.add(buttons)
         p.add(other)
         p.add(bluetooth)

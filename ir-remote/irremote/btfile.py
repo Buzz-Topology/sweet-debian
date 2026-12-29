@@ -3,7 +3,7 @@
 
 {"type": "bluetooth remote", "version": 1, "rows": [
   {"buttons": [{"name": "Play", "icon": "media-playback-start-symbolic", "send": ["Play/Pause"]}, {"blank": true}, ...]},
-  {"touchpad": 220}, {"typing": true}]}
+  {"touchpad": 220, "gestures": {"up3": ["Super"], "tap4": []}}, {"typing": true}]}
 send is a list: "Ctrl+C" is a combination, {"text": "..."} is typed, {"wait": 300} is a pause in milliseconds."""
 from dataclasses import dataclass, field
 import json
@@ -12,6 +12,10 @@ import os
 from . import hid
 
 EXT = '.btremote'
+# what a touchpad sends if nothing else is chosen: touches and swipes with that many fingers, and one step of zoom
+GESTURES = {'tap2': ['Right click'], 'tap3': ['Middle click'], 'tap4': [], 'apart': ['Ctrl+Scroll up'], 'together': ['Ctrl+Scroll down'],
+            'left3': ['Mouse forward'], 'right3': ['Mouse back'], 'up3': ['Super'], 'down3': ['Super+D'],
+            'left4': [], 'right4': [], 'up4': [], 'down4': []}
 COLORS = ('', 'accent', 'red', 'green', 'yellow', 'blue')
 
 
@@ -35,6 +39,10 @@ class Row:
     buttons: list = field(default_factory=list)
     touchpad: int = 0           # height
     typing: bool = False
+    gestures: dict = field(default_factory=dict)        # only those that differ from GESTURES
+
+    def gesture(self, name):
+        return self.gestures.get(name, GESTURES[name])
 
 
 def label(send):
@@ -86,7 +94,12 @@ def parse(text):
         if r.get('typing'):
             rows.append(Row(typing=True))
         elif type(r.get('touchpad')) is int:
-            rows.append(Row(touchpad=max(100, min(600, r['touchpad']))))
+            own = r.get('gestures') if isinstance(r.get('gestures'), dict) else {}
+            try:
+                own = {k: [_step(s) for s in v] for k, v in own.items() if k in GESTURES and isinstance(v, list) and len(v) <= 50}
+            except ValueError as e:
+                raise BadRemote(str(e)) from None
+            rows.append(Row(touchpad=max(100, min(600, r['touchpad'])), gestures={k: v for k, v in own.items() if v != GESTURES[k]}))
         elif isinstance(r.get('buttons'), list):
             try:
                 rows.append(Row([_button(b) for b in r['buttons'][:24]]))
@@ -103,7 +116,7 @@ def dump(rows):
             return {'blank': True} | ({'width': b.width} if b.width > 1 else {})
         d = {'name': b.name, 'icon': b.icon, 'send': b.send, 'color': b.color, 'width': b.width if b.width > 1 else 0, 'latch': b.latch}
         return {k: v for k, v in d.items() if v}
-    lines = [json.dumps({'typing': True} if r.typing else {'touchpad': r.touchpad} if r.touchpad else {'buttons': [button(b) for b in r.buttons]},
+    lines = [json.dumps({'typing': True} if r.typing else {'touchpad': r.touchpad} | ({'gestures': r.gestures} if r.gestures else {}) if r.touchpad else {'buttons': [button(b) for b in r.buttons]},
                         ensure_ascii=False) for r in rows]
     return '{"type": "bluetooth remote", "version": 1, "rows": [\n  ' + ',\n  '.join(lines) + '\n]}\n'
 

@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-DEFAULTS = {'size': 100, 'shape': 'round', 'names': False, 'columns': 0, 'vibrate': 'off', 'awake': False, 'favorites': [], 'hosts': [], 'pointer': 100,
+DEFAULTS = {'size': 100, 'shape': 'round', 'names': False, 'columns': 0, 'vibrate': 'off', 'awake': False, 'favorites': [], 'hosts': [], 'pointer': 100, 'scroll': 100, 'natural': True,
             'targets': {}}      # remote: address of the only device that gets its keys
 SHAPES = ('round', 'square')
 VIBRATE = ('off', 'light', 'medium', 'strong')
@@ -29,7 +29,7 @@ class Settings(dict):
         self['columns'] = self['columns'] if self['columns'] in (2, 3, 4, 5) else 0
         self['shape'] = self['shape'] if self['shape'] in SHAPES else 'round'
         self['vibrate'] = self['vibrate'] if self['vibrate'] in VIBRATE else 'off'
-        self['pointer'] = max(30, min(300, self['pointer']))
+        self['pointer'], self['scroll'] = max(30, min(300, self['pointer'])), max(30, min(300, self['scroll']))
         for k in ('favorites', 'hosts'):
             self[k] = list(dict.fromkeys(f for f in self[k] if isinstance(f, str)))
         self['targets'] = {k: v for k, v in self['targets'].items() if isinstance(v, str) and re.fullmatch('[0-9A-F]{2}(:[0-9A-F]{2}){5}', v)}

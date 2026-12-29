@@ -123,13 +123,12 @@ def using(w, tv):
     k['Shift'].emit('clicked'); wait(80); assert k['Shift'].has_css_class('latched'); shot(w, 'b7-keyboard'); k['A'].emit('clicked'); wait(200); k['A'].emit('clicked'); wait(200)
     h = heard(); assert h == ['Shift', 'Shift+A', 'up', 'A', 'up'] or h == ['Shift', 'Shift+A', 'Shift', 'up', 'A', 'up'], h; assert not k['Shift'].has_css_class('latched')
     k['Ctrl'].emit('clicked'); k['Alt'].emit('clicked'); k['Del'].emit('clicked'); wait(250); h = heard(); assert 'Ctrl+Alt+Delete' in h and h[-1] == 'up', h
-    w.bt.choose(); wait(400); row(w, 'Touchpad'); answer(w, 'ok'); shot(w, 'b8-touchpad'); heard(); t = all_of(w, btui.Touchpad)[0]; one, two = [c for c in t.observe_controllers() if isinstance(c, Gtk.GestureDrag)]
-    t._begin(one, 0, 0, 1)
-    for i in range(1, 41): t._update(one, i * 3, -i, 1); wait(2)
-    t._end(one, 0, 0, 1); wait(200); h = heard(); x, y = sum(m[2] for m in h), sum(m[3] for m in h); assert 150 < x < 260 and -100 < y < -45 and len(h) < 40 and not any(m[1] for m in h), (x, y, len(h))
-    t._begin(one, 0, 0, 1); t._end(one, 0, 0, 1); wait(250); h = heard(); assert [m[1] for m in h] == [1, 0], h
-    t._begin(one, 0, 0, 1); t._end(one, 0, 0, 1); t._begin(two, 0, 0, 2); t._end(two, 0, 0, 2); wait(300); h = heard(); assert [m[1] for m in h] == [2, 0], ('two fingers are a right click only', h)
-    t._begin(two, 0, 0, 2); [t._update(two, 0, i * 7, 2) for i in range(1, 11)]; t._end(two, 0, 0, 2); wait(300); h = heard(); assert sum(m[4] for m in h) == 5, h
+    w.bt.choose(); wait(400); row(w, 'Touchpad'); answer(w, 'ok'); shot(w, 'b8-touchpad'); heard(); t = all_of(w, btui.Touchpad)[0]; f = t.fingers.touch       # real touches: test_touch.py
+    f('down', 1, 0, 0)
+    for i in range(1, 41): f('move', 1, i * 3, -i); wait(2)
+    f('up', 1); wait(200); h = heard(); x, y = sum(m[2] for m in h), sum(m[3] for m in h); assert 150 < x < 260 and -100 < y < -45 and len(h) < 40 and not any(m[1] for m in h), (x, y, len(h))
+    f('down', 1, 0, 0); f('up', 1); wait(350); h = heard(); assert [m[1] for m in h] == [1, 0], h
+    f('down', 1, 0, 0); f('down', 2, 50, 0); f('up', 1); f('up', 2); wait(300); h = heard(); assert [m[1] for m in h] == [2, 0], ('two fingers are a right click only', h)
     k = {k.signal.name: k for k in all_of(w, app.Key)}; k['Left click'].set_state_flags(act, False); wait(200); w.bt.sender.rest = [0.0] * 4; w.bt.sender.move(9, 9); wait(60); k['Left click'].unset_state_flags(act); wait(100); h = heard(); assert h == [('mouse', 1, 0, 0, 0), ('mouse', 1, 9, 9, 0), ('mouse', 0, 0, 0, 0)], ('dragging', h)
     print('keyboard and touchpad: right')
     # disconnected, Bluetooth off
@@ -159,6 +158,9 @@ def making(w, tv):
     assert btfile.load(mine)[0].buttons[0].send == ['Ctrl+C', {'wait': 300}, {'text': 'ls\n'}]; shot(w, 'e5-steps'); press(w, 'To the right'); assert btfile.load(mine)[0].buttons[1].name == 'Copy'; w.nav.pop(); wait(450)
     press(w, 'Add a touchpad'); press(w, 'Add buttons'); press(w, 'Add a typing field'); shot(w, 'e6-editor'); assert len(btfile.load(mine)) == 4; press(w, 'Undo'); press(w, 'Undo'); assert len(btfile.load(mine)) == 2
     m = [b for b in all_of(w, Gtk.MenuButton) if b.get_tooltip_text() == 'Change this row']; assert m[0].activate_action('row.down', None); wait(300); assert btfile.load(mine)[0].touchpad
+    m = [b for b in all_of(w, Gtk.MenuButton) if b.get_tooltip_text() == 'Change this row']; assert m[0].activate_action('row.gestures', None); wait(400); shot(w, 'e7-gestures'); own = lambda: btfile.load(mine)[0].gestures; assert not own()
+    [r for r in all_of(w, Adw.ActionRow) if r.get_title() == 'Swipe up'][0].emit('activated'); wait(450); press(w, 'Home'); press(w, 'Done') if [b for b in all_of(w, Gtk.Button) if b.get_label() == 'Done'] else None; wait(300); assert own() == {'up3': ['Home']}, own()
+    find(w, 'Send nothing').emit('clicked'); wait(300); assert own() == {'up3': ['Home'], 'tap2': []}, own(); shot(w, 'e8-gestures'); press(w, 'Restore the usual gestures'); assert not own(); w.nav.pop(); wait(400)
     m = [b for b in all_of(w, Gtk.MenuButton) if b.get_tooltip_text() == 'Change this row']; assert m[0].activate_action('row.delete', None); wait(300); r = btfile.load(mine); assert len(r) == 1 and r[0].buttons
     w.nav.pop(); wait(500); heard(); k = {k.signal.name: k for k in all_of(w, app.Key)}; assert list(k) == ['Copy'], list(k); shot(w, 'e7-mine'); k['Copy'].emit('clicked'); wait(900); h = heard(True); t_ = [t for t, _ in h if t != 'up']
     assert t_ == ['Ctrl+C', 'L', 'S', 'Enter'], h; assert h[2][1] - h[1][1] >= 295, 'the pause'

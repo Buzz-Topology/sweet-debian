@@ -45,7 +45,9 @@ between the two, such as sound, for a moment.
 - **Presets** for a TV box, media player, presentation, touchpad, computer, keyboard and number pad. Your own remotes can be saved as presets.
 - **Editor**: rows of buttons, gaps, touchpads and typing fields. Every button has a name, icon, color and width, and sends a key, a media key, a
   combination such as Ctrl+Alt+Delete, a mouse button, a text, or several of these one after the other with pauses.
-- The touchpad: one finger moves, a touch clicks, two fingers scroll, a touch with two is a right click.
+- The touchpad: one finger moves, a tap clicks, and a tap followed by a finger that stays down drags. Two fingers scroll (it runs on for a moment), a tap with two is a
+  right click, and moving them apart or together zooms (Ctrl and the wheel). Three fingers: a tap is a middle click, swipes go back, forward, to the overview (Super) and
+  to the desktop (Super+D). These, and four fingers, can be changed under ⋮ > Edit > ⋮ next to the touchpad > Gestures. Speed and direction are in the settings.
 - The phone can only be paired while the page for it is open. Paired devices connect by themselves within seconds while a Bluetooth remote is open,
   and every connected device gets the keys. Characters are sent as on a US keyboard.
 - With two or more paired devices, a switch at the top of each remote chooses which one gets its keys. Each remote remembers its choice. This needs the
@@ -71,6 +73,7 @@ Needs `python3-gi`, `gir1.2-gtk-4.0` and `gir1.2-adw-1` (libadwaita 1.7 or newer
     tests/test_app.sh FOLDER    # the window on a hidden screen (needs phoc), pictures go to FOLDER
     tests/test_app.sh FOLDER test_bluetooth.py     # Bluetooth remotes with a pretend BlueZ and TV
     INFRARED_SERVICE=1 tests/test_app.sh FOLDER test_bluetooth.py     # the same with the service (add PART=1, 2, 3 or 4 for one part)
+    tests/test_app.sh FOLDER test_touch.py         # the touchpad with real touches of several fingers, from a pretend touchscreen
     tests/test_start.py       # how the service gets a pretend TV and computer to take the keys, see fake_bluez.py for how difficult they are
     tests/test_service.py     # how the service borrows BlueZ's connection
     tests/test_app.sh FOLDER test_fit.py REMOTES   # looks for cut-off buttons in a folder of remotes, in several sizes

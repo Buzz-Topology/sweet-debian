@@ -10,6 +10,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from . import bluetooth, btfile, hid
 from .btfile import Button, Row
+from .touchpad import Touchpad
 from .widgets import Key, page, pill, row_for, status
 
 ICONS = ('go-up go-down go-previous go-next go-home open-menu system-search system-shutdown media-playback-start media-playback-pause '
@@ -41,54 +42,6 @@ def grid(row, make):
         g.attach(w, x, 0, b.width, 1)
         x += b.width
     return g
-
-
-class Touchpad(Gtk.Box):
-    """One finger moves the pointer, two scroll. A touch with one finger is a left click, with two a right click."""
-
-    def __init__(self, height, sender, speed=lambda: 100, touched=lambda: None):
-        super().__init__(height_request=height, css_classes=['touchpad'], hexpand=True)
-        self.sender, self.speed, self.touched = sender, speed, touched
-        self.two = 0.0
-        self.start, self.far, self.last = 0.0, 0.0, (0.0, 0.0)
-        for fingers in (1, 2):
-            g = Gtk.GestureDrag(n_points=fingers, propagation_phase=Gtk.PropagationPhase.CAPTURE)
-            g.connect('drag-begin', self._begin, fingers)
-            g.connect('drag-update', self._update, fingers)
-            g.connect('drag-end', self._end, fingers)
-            self.add_controller(g)
-        wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
-        wheel.connect('scroll', lambda _c, dx, dy: self.sender.move(0, 0, -dy, dx) or True)
-        self.add_controller(wheel)
-
-    def _begin(self, g, _x, _y, fingers):
-        g.set_state(Gtk.EventSequenceState.CLAIMED)         # the page must not scroll now
-        self.start, self.far, self.last = time.monotonic(), 0.0, (0.0, 0.0)
-        if fingers == 2:
-            self.two = self.start
-
-    def _update(self, _g, x, y, fingers):
-        dx, dy = x - self.last[0], y - self.last[1]
-        self.last = (x, y)
-        self.far = max(self.far, abs(x) + abs(y))
-        if fingers == 2:
-            self.two = time.monotonic()
-            self.sender.move(0, 0, dy / 14, -dx / 14)
-        elif time.monotonic() - self.two > 0.2:
-            fast = min(2.2, 1 + (dx * dx + dy * dy) ** .5 / 12)     # quick movements go further
-            k = self.speed() / 100 * 1.3 * fast
-            self.sender.move(dx * k, dy * k)
-
-    def _end(self, _g, _x, _y, fingers):
-        now = time.monotonic()
-        if self.far > 12 or now - self.start > 0.3:
-            return
-        if fingers == 2:
-            self.two = now
-            self.sender.steps(['Right click'])
-            self.touched()
-        else:                                               # a second finger may still be on its way
-            GLib.timeout_add(90, lambda: (now - self.two > 0.3 and self.two <= now and (self.sender.steps(['Left click']), self.touched()), False)[1])
 
 
 def typing_field(sender, say):
@@ -144,7 +97,7 @@ def body(rows, sender, prefs, touched, say):
     for r in rows:
         if r.typing:
             fields.append(typing_field(sender, say))
-        box.append(fields[-1] if r.typing else Touchpad(r.touchpad, sender, lambda: prefs['pointer'], touched) if r.touchpad else grid(r, make))
+        box.append(fields[-1] if r.typing else Touchpad(r, sender, prefs, touched) if r.touchpad else grid(r, make))
     s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=Adw.Clamp(maximum_size=640, child=box))
     s.keys, s.fields = keys, fields
     return s
@@ -557,6 +510,10 @@ class Editor:
         def swap(j):
             self.rows[i], self.rows[j] = self.rows[j], self.rows[i]
         if r.touchpad:
+            a = Gio.SimpleAction(name='gestures')
+            a.connect('activate', lambda *_: GesturePage(self, r))
+            group.add_action(a)
+            menu.append('Gestures', 'row.gestures')
             item('Higher', 'higher', lambda: setattr(r, 'touchpad', min(600, r.touchpad + 60)), r.touchpad < 600)
             item('Lower', 'lower', lambda: setattr(r, 'touchpad', max(100, r.touchpad - 60)), r.touchpad > 100)
         elif not r.typing:
@@ -569,6 +526,47 @@ class Editor:
         m = Gtk.MenuButton(icon_name='view-more-symbolic', menu_model=menu, tooltip_text='Change this row', valign=Gtk.Align.CENTER, css_classes=['flat'])
         m.insert_action_group('row', group)
         return m
+
+
+class GesturePage:
+    """What the gestures of one touchpad send"""
+    NAMES = (('Two fingers', (('tap2', 'Tap'), ('apart', 'Move apart'), ('together', 'Move together'))),
+             ('Three fingers', (('tap3', 'Tap'), ('left3', 'Swipe left'), ('right3', 'Swipe right'), ('up3', 'Swipe up'), ('down3', 'Swipe down'))),
+             ('Four fingers', (('tap4', 'Tap'), ('left4', 'Swipe left'), ('right4', 'Swipe right'), ('up4', 'Swipe up'), ('down4', 'Swipe down'))))
+
+    def __init__(self, editor, row):
+        self.e, self.w, self.row = editor, editor.w, row
+        self.page = page('Gestures', Gtk.Box())
+        self.draw()
+        self.w.nav.push(self.page)
+
+    def put(self, name, send):
+        self.row.gestures.pop(name, None)
+        if send != btfile.GESTURES[name]:
+            self.row.gestures[name] = send
+        self.e.commit()
+        self.draw()
+
+    def draw(self):
+        old = self.page.get_child().get_content()
+        where = old.get_vadjustment().get_value() if isinstance(old, Gtk.ScrolledWindow) else 0
+        parts = [Gtk.Label(xalign=0, wrap=True, css_classes=['dim-label'], label='One finger moves the pointer and a tap clicks. Tap, then touch again and move to drag. '
+                                                                                  'Two fingers scroll. The gestures below can be changed. Tap one to choose a key.')]
+        for title, group in self.NAMES:
+            rows = []
+            for name, text in group:
+                send = self.row.gesture(name)
+                one = send[0] if len(send) == 1 and isinstance(send[0], str) and set(hid.split(send[0])) - set(hid.MODIFIERS) else ''
+                r = row_for(text, btfile.label(send) or 'Nothing', 'input-touchpad-symbolic', lambda name=name, one=one: KeyPage(self.w, one, lambda chord: self.put(name, [chord])))
+                if send:
+                    r.add_suffix(small('edit-delete-symbolic', 'Send nothing', lambda name=name: self.put(name, [])))
+                rows.append(r)
+            parts += [heading(title), listbox(*rows)]
+        if self.row.gestures:
+            parts.append(pill('Restore the usual gestures', lambda: (self.row.gestures.clear(), self.e.commit(), self.draw())))
+        s = scrolled(*parts)
+        self.page.get_child().set_content(s)
+        GLib.idle_add(lambda: (s.get_vadjustment().set_value(where), False)[1])
 
 
 class ButtonPage:
